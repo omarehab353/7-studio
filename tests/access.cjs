@@ -66,7 +66,32 @@ const url = require('node:url').pathToFileURL(require('node:path').resolve('inde
         assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
         await click('[data-do=logout]')
         assert.equal(await p.evaluate(() => currentRole()), 'guest')
-        await visit('login/' + prefix)
+        await click('header .login')
+        assert.equal(await count('.role-card'), 2)
+        assert.equal(await count('main input'), 0)
+        const tops = await p.locator('.role-card').evaluateAll((nodes) => nodes.map((n) => n.offsetTop))
+        assert.equal(tops[0] === tops[1], !ar)
+        if (!business) await p.screenshot({ path: 'samples/login-' + (ar ? 'ar' : 'en') + '.png' })
+        await click('[data-do="choose ' + (business ? 'customer' : 'business_owner') + '"]')
+        await p.fill('[name=email]', role + '@example.net')
+        await p.fill('[name=password]', 'Valid123')
+        await click('#auth .gold')
+        await p.waitForSelector('#auth [role=alert]')
+        assert.equal(
+          await p.innerText('#auth [role=alert]'),
+          ar
+            ? 'حسابك لا يتطابق مع نوع الحساب المحدد. يرجى اختيار خيار تسجيل الدخول الصحيح.'
+            : 'Your account does not match the selected account type. Please choose the correct login option.',
+        )
+        assert.equal(await p.evaluate(() => currentRole()), 'guest')
+        await click('[data-do=choose]')
+        await click(choose)
+        assert.equal(await count('#auth input'), 2)
+        await click('a[href="#forgot/' + prefix + '"]')
+        await click('main a[href="#login/' + prefix + '"]')
+        await click('#auth a[href="#register/' + prefix + '"]')
+        assert.equal(await count('[name=businessName]'), Number(business))
+        await click('#auth a[href="#login/' + prefix + '"]')
         await p.fill('[name=email]', role + '@example.net')
         await p.fill('[name=password]', 'Valid123')
         await click('#auth .gold')

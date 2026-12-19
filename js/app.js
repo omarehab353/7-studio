@@ -9,6 +9,7 @@ function header(page) {
     ['home', 'Home|الرئيسية'],
     ['explore', 'Explore|اكتشف'],
   ]
+  const authSuffix = ['login', 'register', 'forgot'].includes(page) && route[1] ? '/' + route[1] : ''
   const inDashboard = page === 'customer' || page === 'owner'
   if (customer() && !inDashboard) links.push(['customer/upcoming', 'My bookings|حجوزاتي'])
   const dashboardName =
@@ -23,8 +24,11 @@ function header(page) {
         'logout',
         `aria-label="${t('Log out|تسجيل الخروج')}"`,
       )
-    : link('login/customer', icon('user', 18) + t('Log in|تسجيل الدخول'), 'login') +
-      (page === 'register' ? '' : link('register', t('Sign up|إنشاء حساب'), 'gold'))
+    : link(
+        page === 'login' ? 'login' : 'login' + authSuffix,
+        icon('user', 18) + t('Log in|تسجيل الدخول'),
+        'login',
+      ) + (page === 'register' ? '' : link('register' + authSuffix, t('Sign up|إنشاء حساب'), 'gold'))
   return `<div class="wrap top">${brand()}
     <nav>${links.map(([url, l]) => link(url, t(l), page === url.split('/')[0] ? 'active' : '')).join('')}</nav>
     <div class="tools">${btn('language', icon('globe', 18) + t('EN|عربي') + icon('chevron-down', 14), 'lang', 'aria-label="English / العربية"')}
@@ -46,10 +50,10 @@ function guard(parts, params) {
   if (section) {
     if (page === 'owner' ? !owner() : !customer()) return landing()
     if (!section.some((tab) => tab[0] === key) || parts.length !== 2) return landing()
-  } else if (page === 'login' || page === 'register') {
+  } else if (['login', 'register', 'forgot'].includes(page)) {
     if (session()) return landing()
-    if (page === 'register' && key) return 'register'
-    if (page === 'login' && key && !['customer', 'owner'].includes(key)) return 'login/customer'
+    if ((page === 'forgot' && !key) || parts.length > 2 || (key && !['customer', 'owner'].includes(key)))
+      return page === 'register' ? 'register' : 'login'
   } else if (page === 'book') {
     if (owner() || (params.has('edit') && !customer())) return landing()
   } else if (!['home', 'shop', 'services', 'explore'].includes(page)) return landing()
@@ -65,7 +69,7 @@ function render(scroll = true) {
     return render()
   }
   const [page, key] = route
-  if (page !== 'register') registrationRole = null
+
   delete actions.confirm
   document.documentElement.lang = ar ? 'ar' : 'en'
   document.documentElement.dir = ar ? 'rtl' : 'ltr'
@@ -78,6 +82,7 @@ function render(scroll = true) {
     book: () => booking(route, new URLSearchParams(params)),
     register: () => auth(true, key),
     login: () => auth(false, key),
+    forgot: () => forgotPassword(key),
     customer: () => customerPage(key),
     owner: () => ownerPage(key),
   }

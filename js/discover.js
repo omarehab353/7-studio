@@ -246,7 +246,7 @@ function booking([, id, bid, vid, pid, date, time], params) {
         if (!customer()) {
           if (owner()) return go(landing())
           pendingBooking = location.hash.slice(1)
-          return go('login/customer')
+          return go('login')
         }
         if (old && old.user !== customer().id) return go(landing())
         if (!slots(p, v, date, old?.id).includes(+time) || (old && !canChange(old))) return go(back)

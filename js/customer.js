@@ -133,43 +133,43 @@ function customerPage(key = 'overview') {
       content
   return dashboard('customer', customerTabs, key, content)
 }
-let registrationRole = null
+const authRole = (key) => (key === 'owner' ? 'business_owner' : key === 'customer' ? 'customer' : null)
 const accountOptions = [
   [
     'customer',
     'user',
     'Customer|عميل',
+    'Login to your account to manage bookings, view loyalty points, and explore barbershops.|سجّل الدخول لإدارة حجوزاتك ومتابعة نقاط الولاء واكتشاف صالونات الحلاقة.',
     'Find barbershops, explore services, and book appointments.|اكتشف صالونات الحلاقة، وتصفّح الخدمات، واحجز مواعيدك.',
   ],
   [
     'business_owner',
     'store',
     'Business Owner|صاحب عمل',
+    'Login to manage your shops, branches, barbers, services, and appointments.|سجّل الدخول لإدارة صالوناتك وفروعك والحلاقين والخدمات والمواعيد.',
     'Manage your barbershop, branches, services, barbers, and bookings.|أدر صالونك وفروعك وخدماتك والحلاقين والحجوزات.',
   ],
 ]
-actions.choose = (role) => {
-  registrationRole = role || null
-  render()
-  if (!role) $('.role-card').focus({ preventScroll: true })
+actions.choose = (role) =>
+  go(route[0] + (role ? '/' + (role === 'business_owner' ? 'owner' : 'customer') : ''))
+function forgotPassword(key) {
+  return `<section class="page narrow stack">${link('login/' + key, icon('arrow-left') + t('Back to login|العودة لتسجيل الدخول'), 'plain')}
+ <h1>${t('Forgot Password?|نسيت كلمة المرور؟')}</h1>
+ <p>${t('This local demo can’t send password reset emails. Return to login to retry or use the demo account.|لا يمكن لهذه النسخة المحلية إرسال رسائل إعادة تعيين كلمة المرور. ارجع لتسجيل الدخول للمحاولة مجددًا أو استخدم الحساب التجريبي.')}</p></section>`
 }
 function auth(register, key) {
-  const role = register ? registrationRole : key === 'owner' ? 'business_owner' : 'customer'
+  const role = authRole(key)
   const title = t(register ? 'Create Account|إنشاء حساب' : 'Log in|تسجيل الدخول')
-  if (register && !role)
+  if (!role)
     return `<section class="wrap role-picker page">
  <div class="eyebrow">${title}</div><h1>${t('Choose your account type|اختر نوع حسابك')}</h1>
- <div class="role-grid">${accountOptions.map(([id, i, name, description]) => btn('choose ' + id, `<span class="role-icon">${icon(i, 32)}</span><strong>${t(name)}</strong><span>${t(description)}</span>${icon('arrow-right', 24)}`, 'role-card')).join('')}</div></section>`
+ <div class="role-grid">${accountOptions.map(([id, i, name, loginDescription, description]) => btn('choose ' + id, `<span class="role-icon">${icon(i, 32)}</span><strong>${t(name)}</strong><span>${t(register ? description : loginDescription)}</span>${icon('arrow-right', 24)}`, 'role-card')).join('')}</div></section>`
   const [, i, name] = accountOptions.find(([id]) => id === role)
   const ownerForm = role === 'business_owner'
   return `<section class="page narrow">
- ${register ? btn('choose', icon('arrow-left') + t('Back|رجوع'), 'plain') : ''}
- <h1>${title}</h1>
- ${
-   register
-     ? `<div class="selected-role">${icon(i, 24)}${t(name)}${icon('circle-check')}</div>`
-     : `<div class="tabs">${accountOptions.map(([id, , label]) => link('login/' + (id === 'customer' ? 'customer' : 'owner'), t(label), id === role ? 'active' : '')).join('')}</div>`
- }
+ ${btn('choose', icon('arrow-left') + t('Back|رجوع'), 'plain')}
+ <h1>${register ? title : t(ownerForm ? 'Business Owner Login|تسجيل دخول صاحب العمل' : 'Customer Login|تسجيل دخول العميل')}</h1>
+ <div class="selected-role">${icon(i, 24)}${t(name)}${icon('circle-check')}</div>
  <form class="stack" id="auth">
  ${pendingBooking && !ownerForm ? `<p>${t('Sign in as a customer to finish booking.|سجّل الدخول كعميل لإتمام الحجز.')}</p>` : ''}
  <small>${t('Local demo only. Use sample details and a test password.|تجربة محلية فقط. استخدم بيانات وكلمة مرور تجريبية.')}</small>
@@ -178,10 +178,11 @@ function auth(register, key) {
  ${field('Password|كلمة المرور', 'password', '', 'password', `required minlength="6" autocomplete="${register ? 'new' : 'current'}-password"`)}
  ${register ? field('Confirm Password|تأكيد كلمة المرور', 'confirmPassword', '', 'password', 'required minlength="6" autocomplete="new-password"') : ''}
  ${register && ownerForm ? field('Business Name|اسم النشاط التجاري', 'businessName') : ''}
+ ${register ? '' : link('forgot/' + key, t('Forgot Password?|نسيت كلمة المرور؟'), 'plain')}
  ${submit(title)}
  <button type="button" disabled>${t(register ? 'Sign up with Google|إنشاء حساب باستخدام Google' : 'Continue with Google|المتابعة عبر Google')}</button>
  <small>${t('Requires future Google OAuth integration.|يتطلب تكامل Google OAuth لاحقاً.')}</small>
- ${link(register ? 'login/' + (ownerForm ? 'owner' : 'customer') : 'register', t(register ? 'Already registered? Log in|لديك حساب؟ سجّل الدخول' : 'New to 7 STUDIO? Sign up|جديد على 7 STUDIO؟ أنشئ حساباً'), 'plain')}
+ ${link((register ? 'login/' : 'register/') + key, t(register ? 'Already registered? Log in|لديك حساب؟ سجّل الدخول' : ownerForm ? 'Business Owner Registration|تسجيل صاحب عمل' : 'Customer Registration|تسجيل عميل'), 'plain')}
  ${register ? '' : btn('demo ' + role, t('Try demo account|تجربة حساب تجريبي'))}</form></section>`
 }
 function enterAccount(person) {
@@ -190,7 +191,7 @@ function enterAccount(person) {
   go(landing())
 }
 actions.demo = (role) => {
-  if (session() || route[0] !== 'login') return
+  if (session() || route[0] !== 'login' || authRole(route[1]) !== role) return
   enterAccount(find('users', role === 'customer' ? 'guest' : 'demo'))
 }
 actions.logout = () => {
@@ -203,8 +204,7 @@ actions.logout = () => {
 }
 forms.auth = async (v) => {
   const [mode, keyName] = route
-  const role =
-    mode === 'register' ? registrationRole : keyName === 'owner' ? 'business_owner' : 'customer'
+  const role = authRole(keyName)
   if (!role || session()) return
   const form = $('#auth')
   if (mode === 'register') {
@@ -248,8 +248,12 @@ forms.auth = async (v) => {
       rewards: [],
     }
     db.users.push(person)
-  } else if (person?.verifier !== verifier || person.role !== role)
+  } else if (person?.verifier !== verifier)
     return error('Check your role, email and password.|تحقق من نوع الحساب والبريد وكلمة المرور.')
+  else if (person.role !== role)
+    return error(
+      'Your account does not match the selected account type. Please choose the correct login option.|حسابك لا يتطابق مع نوع الحساب المحدد. يرجى اختيار خيار تسجيل الدخول الصحيح.',
+    )
   save()
   enterAccount(person)
 }

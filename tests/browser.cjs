@@ -66,6 +66,7 @@
     await click('.slots a')
     const before = await p.evaluate(() => db.bookings.length)
     await click('[data-do=confirm]')
+    await click('[data-do="choose customer"]')
     await p.waitForSelector('#auth')
     assert.equal(await p.evaluate(() => db.bookings.length), before)
     await click('[data-do^=demo]')
