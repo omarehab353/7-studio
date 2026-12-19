@@ -1,0 +1,11 @@
+{
+  "name": "7-studio-prototype",
+  "private": true,
+  "scripts": {
+    "test": "node tests/browser.cjs && node tests/location.cjs && node tests/access.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1",
+    "prettier": "^3.5.0"
+  }
+}

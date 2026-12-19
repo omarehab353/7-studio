@@ -1,0 +1,35 @@
+node_modules/
+samples/
+
+# Environment files and local credentials
+.env
+.env.*
+*.env
+*.env.*
+.npmrc
+.netrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+id_rsa*
+id_ed25519*
+credentials*.json
+service-account*.json
+secrets/
+secrets.*
+.aws/
+.ssh/
+
+# Generated output and developer settings
+coverage/
+playwright-report/
+test-results/
+dist/
+.cache/
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
