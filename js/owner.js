@@ -1,6 +1,7 @@
 const ownerTabs = [
   ['overview', 'layout-dashboard', 'Overview|نظرة عامة'],
   ['shops', 'store', 'Shops|الصالونات'],
+  ['share', 'globe', 'Share Your Shop|شارك صالونك'],
   ['branches', 'map-pin', 'Branches|الفروع'],
   ['barbers', 'scissors', 'Barbers|الحلاقون'],
   ['services', 'tags', 'Services|الخدمات'],
@@ -43,7 +44,8 @@ function ownerPage(key = 'overview') {
     filters.branch,
   )
   let content = ''
-  if (entityNames[key] || key === 'hours') {
+  if (key === 'share') content = sharePage()
+  else if (entityNames[key] || key === 'hours') {
     const rows = {
       shops: owned(),
       branches: places,
@@ -139,7 +141,13 @@ function ownerPage(key = 'overview') {
           link('owner/calendar', t('All bookings|كل الحجوزات'), 'plain')
         : link('owner/shops', t('Create your first shop|أنشئ صالونك الأول'), 'gold')
   }
-  return dashboard('owner', ownerTabs, key, content, ['shops', 'settings'].includes(key) ? '' : control)
+  return dashboard(
+    'owner',
+    ownerTabs,
+    key,
+    content,
+    ['shops', 'share', 'settings'].includes(key) ? '' : control,
+  )
 }
 actions.resetFilters = () => {
   for (const k in filters) filters[k] = ''
@@ -199,12 +207,10 @@ actions.edit = (table, id) => {
         'text',
         'maxlength="180"',
       ) +
-      '<small>' +
-      t(
-        'Enter both coordinates to appear in nearby searches.|أدخل الإحداثيين للظهور في البحث عن الفروع القريبة.',
-      ) +
-      '</small>' +
-      '<div class="coords">' +
+      mapFields(r) +
+      '<details><summary>' +
+      t('Optional coordinates|إحداثيات اختيارية') +
+      '</summary><div class="coords">' +
       field(
         'Latitude|خط العرض',
         'latitude',
@@ -219,7 +225,7 @@ actions.edit = (table, id) => {
         'number',
         'step="any" min="-180" max="180" dir="ltr"',
       ) +
-      '</div>'
+      '</div></details>'
   }
   if (table === 'services')
     fields +=
@@ -245,8 +251,38 @@ actions.edit = (table, id) => {
     t(id ? 'Edit|تعديل' : 'Add|إضافة') + ' ' + t(entityNames[table]),
     `<form id="entity" class="stack">${fields}${submit()}</form>`,
   )
-  forms.entity = (v, fd) => {
-    if (table === 'branches' && Boolean(v.latitude) !== Boolean(v.longitude))
+  if (table === 'branches') {
+    const form = $('#entity')
+    form.elements.mapsUrl.oninput = () => {
+      $('#mapPreview').replaceChildren()
+      form.elements.latitude.value = ''
+      form.elements.longitude.value = ''
+    }
+    if (r.mapsUrl && validPoint(r)) previewPoint(r)
+  }
+  forms.entity = async (v, fd) => {
+    const form = $('#entity')
+    if (
+      !owner() ||
+      (v.shop && !owned().some((s) => s.id === v.shop)) ||
+      (v.assignedBranch && !locations().some((b) => b.id === v.assignedBranch))
+    )
+      return
+    if (table === 'branches' && v.mapsUrl) {
+      try {
+        const result = v.mapsUrl === r.mapsUrl && validPoint(r) ? r : await resolveBranch(v.mapsUrl)
+        if (!$('dialog').open || !form.isConnected || form.elements.mapsUrl.value.trim() !== v.mapsUrl)
+          return
+        v.latitude = result.latitude
+        v.longitude = result.longitude
+        if (result.address && result !== r && (!v.address || v.address === t(r.address || '')))
+          v.address = result.address
+      } catch (err) {
+        if (form.isConnected) error(mapMessages[err.message] || mapMessages.invalid)
+        return
+      }
+    }
+    if (table === 'branches' && (v.latitude === '') !== (v.longitude === ''))
       return error('Enter both coordinates or leave both empty.|أدخل الإحداثيين أو اتركهما فارغين.')
     if (!id) {
       r.id = uid()
@@ -259,6 +295,7 @@ actions.edit = (table, id) => {
     if (t(r.name) !== v.name) r.name = v.name
     if (table === 'branches') {
       if (t(r.address || '') !== v.address) r.address = v.address
+      r.mapsUrl = v.mapsUrl
       r.latitude = v.latitude === '' ? null : Number(v.latitude)
       r.longitude = v.longitude === '' ? null : Number(v.longitude)
       delete query.distances

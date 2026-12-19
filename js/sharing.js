@@ -1,0 +1,122 @@
+function publicUrl(shop, branch) {
+  const path = 'shop/' + encodeURIComponent(shop.slug) + (branch ? '/' + branch.id : '')
+  return $('meta[name="studio-server"]')
+    ? location.origin + '/' + path
+    : location.href.split('#')[0] + '#' + path
+}
+function sharePage() {
+  return (
+    `<p>${t('Local preview. Custom shops need a hosted site and shared database to work on other devices.|معاينة محلية. تحتاج الصالونات الجديدة لاستضافة وقاعدة بيانات مشتركة لتعمل على أجهزة أخرى.')}</p>` +
+    (owned()
+      .map((shop) => {
+        const url = publicUrl(shop)
+        const code = qrcode(0, 'M')
+        code.addData(url)
+        code.make()
+        const external = (href, name) =>
+          location.protocol === 'file:'
+            ? btn('hosting', name)
+            : `<a class="button" target="_blank" rel="noopener noreferrer" href="${esc(href)}">${name}</a>`
+        return `<article class="panel share"><div class="qr" role="img" aria-label="QR · ${label(shop)}">${code.createSvgTag({ scalable: true })}</div>
+ <div class="stack"><h3>${label(shop)}</h3><a class="public-url" href="${esc(url)}">${esc(url)}</a>
+ <div class="actions">${btn('copy ' + shop.id, t('Copy Link|نسخ الرابط'), 'gold')}
+ ${external('https://wa.me/?text=' + encodeURIComponent(url), 'WhatsApp')}
+ ${external('https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(url), 'Facebook')}</div>
+ <small>${t('For Instagram, copy this link and add it under Edit profile → Links.|للمشاركة على إنستغرام، انسخ الرابط وأضفه في تعديل الملف الشخصي ← الروابط.')}</small>
+ ${shopBranches(shop.id)
+   .map(
+     (b) =>
+       `<div class="row"><a href="${esc(publicUrl(shop, b))}">${label(b)}</a>${btn('copy ' + shop.id + ' ' + b.id, t('Copy branch link|نسخ رابط الفرع'), 'plain')}</div>`,
+   )
+   .join('')}</div></article>`
+      })
+      .join('') || link('owner/shops', t('Create your first shop|أنشئ صالونك الأول'), 'gold'))
+  )
+}
+actions.hosting = () =>
+  notice('Open the hosted site to share online.|افتح الموقع المستضاف للمشاركة عبر الإنترنت.')
+actions.copy = async (id, bid) => {
+  const shop = owned().find((s) => s.id === id)
+  if (!shop) return
+  const url = publicUrl(
+    shop,
+    shopBranches(id).find((b) => b.id === bid),
+  )
+  try {
+    await navigator.clipboard.writeText(url)
+    notice('Link copied|تم نسخ الرابط')
+  } catch {
+    modal(
+      t('Copy Link|نسخ الرابط'),
+      field('Booking link|رابط الحجز', 'copyUrl', url, 'text', 'readonly'),
+    )
+    $('dialog input').select()
+  }
+}
+const mapMessages = {
+  invalid: 'Paste a valid Google Maps location link.|أدخل رابط موقع صالح من خرائط جوجل.',
+  expand:
+    'Start the Maps server or paste an expanded pin link with coordinates.|شغّل خادم الخرائط أو الصق رابط دبوس كاملًا بالإحداثيات.',
+  key: 'This address needs the Google Geocoding API key on the server. You can also paste a pin link.|يتطلب العنوان مفتاح Google Geocoding API على الخادم. يمكنك لصق رابط دبوس بدلاً منه.',
+  ambiguous: 'No exact match. Share a specific pin instead.|لم يتم تحديد الموقع بدقة. شارك دبوسًا محددًا.',
+}
+async function resolveBranch(value) {
+  let local
+  try {
+    local = parseMapLink(value)
+  } catch {
+    throw Error('invalid')
+  }
+  if (location.protocol === 'file:') {
+    if (validPoint(local)) return local
+    throw Error('expand')
+  }
+  try {
+    const response = await fetch('/api/maps/resolve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: value }),
+      signal: AbortSignal.timeout(15000),
+    })
+    const result = await response.json()
+    if (!response.ok) throw Error(result.code || 'expand')
+    if (!validPoint(result)) throw Error('invalid')
+    return result
+  } catch (err) {
+    if (validPoint(local)) return local
+    throw Error(mapMessages[err.message] ? err.message : 'expand')
+  }
+}
+function mapFields(r) {
+  return (
+    field(
+      'Google Maps Location Link|رابط الموقع على خرائط جوجل',
+      'mapsUrl',
+      r.mapsUrl,
+      'url',
+      `dir="ltr" placeholder="${t('Paste your Google Maps link here|الصق رابط خرائط جوجل هنا')}" maxlength="4096"`,
+    ) +
+    btn('previewMap', t('Preview location|معاينة الموقع')) +
+    '<div id="mapPreview" aria-live="polite"></div>'
+  )
+}
+function previewPoint(point) {
+  const pair = point.latitude + ',' + point.longitude
+  $('#mapPreview').innerHTML =
+    `<small>${esc(point.address || pair)}</small><iframe loading="lazy" title="${t('Branch location|موقع الفرع')}" width="100%" height="185" src="https://www.google.com/maps?q=${pair}&amp;z=16&amp;output=embed"></iframe>`
+}
+actions.previewMap = async () => {
+  const form = $('#entity'),
+    input = form.elements.mapsUrl
+  $('#mapPreview').textContent = t('Checking location…|جارٍ تحديد الموقع…')
+  const value = input.value.trim()
+  try {
+    const result = await resolveBranch(value)
+    if (!form.isConnected || input.value.trim() !== value) return
+    previewPoint(result)
+    if (result.address) form.elements.address.value = result.address
+  } catch (err) {
+    if (form.isConnected)
+      $('#mapPreview').textContent = t(mapMessages[err.message] || mapMessages.invalid)
+  }
+}

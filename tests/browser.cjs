@@ -70,7 +70,7 @@
     await p.waitForSelector('#auth')
     assert.equal(await p.evaluate(() => db.bookings.length), before)
     await click('[data-do^=demo]')
-    await click('.resume a')
+    await p.waitForSelector('[data-do=confirm]')
     await click('[data-do=confirm]')
     await visit(url)
     assert(!(await p.locator('.slots').innerText()).includes(slot))

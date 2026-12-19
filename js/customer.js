@@ -163,7 +163,7 @@ function auth(register, key) {
   if (!role)
     return `<section class="wrap role-picker page">
  <div class="eyebrow">${title}</div><h1>${t('Choose your account type|اختر نوع حسابك')}</h1>
- <div class="role-grid">${accountOptions.map(([id, i, name, loginDescription, description]) => btn('choose ' + id, `<span class="role-icon">${icon(i, 32)}</span><strong>${t(name)}</strong><span>${t(register ? description : loginDescription)}</span>${icon('arrow-right', 24)}`, 'role-card')).join('')}</div></section>`
+ <div class="role-grid">${accountOptions.map(([id, i, name, loginDescription, description]) => btn('choose ' + id, `<span class="role-icon">${icon(i, 32)}</span><strong>${t(name)}</strong><span>${t(register ? description : loginDescription)}</span>${icon('arrow-right', 24)}`, 'role-card')).join('')}</div>${pendingBooking ? btn('abandon', t('Cancel booking process|إلغاء عملية الحجز'), 'plain') : ''}</section>`
   const [, i, name] = accountOptions.find(([id]) => id === role)
   const ownerForm = role === 'business_owner'
   return `<section class="page narrow">
@@ -171,7 +171,7 @@ function auth(register, key) {
  <h1>${register ? title : t(ownerForm ? 'Business Owner Login|تسجيل دخول صاحب العمل' : 'Customer Login|تسجيل دخول العميل')}</h1>
  <div class="selected-role">${icon(i, 24)}${t(name)}${icon('circle-check')}</div>
  <form class="stack" id="auth">
- ${pendingBooking && !ownerForm ? `<p>${t('Sign in as a customer to finish booking.|سجّل الدخول كعميل لإتمام الحجز.')}</p>` : ''}
+ ${pendingBooking && !ownerForm ? `<p>${t('Sign in as a customer to finish booking.|سجّل الدخول كعميل لإتمام الحجز.')}</p>${btn('abandon', t('Cancel booking process|إلغاء عملية الحجز'), 'plain')}` : ''}
  <small>${t('Local demo only. Use sample details and a test password.|تجربة محلية فقط. استخدم بيانات وكلمة مرور تجريبية.')}</small>
  ${register ? field('Full Name|الاسم الكامل', 'name') + phone() : ''}
  ${field('Email|البريد الإلكتروني', 'email', '', 'email', 'required autocomplete="email"')}
@@ -187,8 +187,7 @@ function auth(register, key) {
 }
 function enterAccount(person) {
   activeUserId = person.id
-  if (owner()) pendingBooking = ''
-  go(landing())
+  go(customer() && pendingBooking ? pendingBooking : landing())
 }
 actions.demo = (role) => {
   if (session() || route[0] !== 'login' || authRole(route[1]) !== role) return
@@ -196,7 +195,7 @@ actions.demo = (role) => {
 }
 actions.logout = () => {
   query = {}
-  pendingBooking = ''
+
   activeUserId = null
   for (const key in filters) filters[key] = ''
   $('#notice').textContent = ''

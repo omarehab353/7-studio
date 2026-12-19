@@ -69,16 +69,20 @@ const url = require('node:url').pathToFileURL(require('node:path').resolve('inde
     await click('main .gold')
     await p.fill('dialog [name=name]', 'Test Branch')
     await p.fill('[name=address]', 'West Cairo')
-    await p.fill('[name=latitude]', '30.0444')
+    await p.fill('[name=mapsUrl]', 'https://example.org/maps?q=30,31')
     await click('dialog .gold')
     await p.waitForSelector('dialog [role=alert]')
-    await p.fill('[name=longitude]', '31.2357')
+    await p.fill(
+      '[name=mapsUrl]',
+      'https://www.google.com/maps/place/Test/@30,31,16z/data=!3d30.0444!4d31.2357',
+    )
     await click('dialog .gold')
     await p.reload()
     await enterBranches()
     await p.locator('.panel').filter({ hasText: 'Test Branch' }).locator('[data-do^=edit]').click()
     assert.equal(await p.inputValue('[name=address]'), 'West Cairo')
-    await p.fill('[name=latitude]', '30.0445')
+    assert.equal(await p.inputValue('[name=latitude]'), '30.0444')
+    await p.fill('[name=mapsUrl]', 'https://maps.google.com/?q=30.0445,31.2357')
     await click('dialog .gold')
     await click('[data-do=logout]')
     await p.goto(url + '#explore')

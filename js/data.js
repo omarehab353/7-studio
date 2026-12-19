@@ -209,7 +209,30 @@ const db = loadRepository()
 // Older versions persisted the active account alongside shared demo records.
 delete db.session
 for (const user of db.users) if (user.role === 'owner') user.role = 'business_owner'
-const save = () => localStorage.setItem(storageKey, JSON.stringify(db))
+function assignSlugs() {
+  const used = new Set(db.shops.flatMap((s) => [s.id, s.slug]))
+  for (const s of db.shops) {
+    if (s.slug) continue
+    const base =
+      s.name
+        .normalize('NFKC')
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, '-')
+        .slice(0, 60)
+        .replace(/^-|-$/g, '') || 'studio'
+    let slug = base
+    for (let n = 2; used.has(slug); n++) slug = base + '-' + n
+    s.slug = slug
+    used.add(slug)
+  }
+}
+const save = () => {
+  assignSlugs()
+  localStorage.setItem(storageKey, JSON.stringify(db))
+}
+window.addEventListener('storage', (event) => {
+  if (event.key === storageKey && event.newValue) Object.assign(db, JSON.parse(event.newValue))
+})
 const find = (table, id) => db[table].find((r) => r.id === id)
 const active = (table) => db[table].filter((r) => !r.removed)
 const overlaps = (start, end, a, b) => start < b && end > a

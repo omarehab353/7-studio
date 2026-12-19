@@ -116,29 +116,41 @@ function explore() {
 const price = (v) =>
   `<span>${label(v)}<small>${v.duration} ${t('min|دقيقة')}</small></span><b>${money(v.price)}</b>`
 function shopPage(id, prices = false, selected) {
-  const s = find('shops', id)
-  if (!s || s.removed) return explore()
+  let slug
+  try {
+    slug = decodeURIComponent(id)
+  } catch {
+    slug = ''
+  }
+  const s = active('shops').find((s) => s.id === id || s.slug === slug)
+  if (!s) return empty('Shop unavailable in this browser|الصالون غير متاح في هذا المتصفح')
+  id = s.id
   const branches = shopBranches(id)
   const chosen = branches.find((b) => b.id === selected)
+  if (selected && !chosen) return empty('Branch unavailable|الفرع غير متاح')
   const suffix = chosen ? '/' + chosen.id : ''
+  const menu =
+    shopServices(id)
+      .map((v) =>
+        owner()
+          ? '<div class="row panel">' + price(v) + '</div>'
+          : link('book/' + id + (chosen ? suffix + '/' : '?service=') + v.id, price(v), 'row panel'),
+      )
+      .join('') || empty()
   if (chosen) branches.sort((a, b) => Number(b === chosen) - Number(a === chosen))
   return `<section class="wrap page"><div class="banner" style="background-image:linear-gradient(90deg,#080808df,#08080880),url(assets/${s.photo}.jpg)">
-    ${rating(s)}<h1>${label(s)}</h1><p>${chosen ? label(chosen) : branches.map(label).join(' · ')}</p>
-    ${branches.length && !owner() ? link('book/' + id + suffix, t('Book now|احجز الآن'), 'gold') : ''}</div>
+    <div class="monogram" aria-hidden="true">${esc(
+      t(s.name)
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((w) => w[0])
+        .join(''),
+    )}</div>${rating(s)}<h1>${label(s)}</h1><p>${chosen ? label(chosen) : branches.map(label).join(' · ')}</p>
+    ${branches.length && !owner() ? link('book/' + id + suffix, t('Book Appointment|احجز موعدًا'), 'gold') : ''}</div>
     <div class="tabs">${link('shop/' + id + suffix, t('Branches|الفروع'), prices ? '' : 'active')}${link('services/' + id + suffix, t('Services & prices|الخدمات والأسعار'), prices ? 'active' : '')}</div>
     <div class="stack">${
       prices
-        ? shopServices(id)
-            .map((v) =>
-              owner()
-                ? '<div class="row panel">' + price(v) + '</div>'
-                : link(
-                    'book/' + id + (chosen ? suffix + '/' : '?service=') + v.id,
-                    price(v),
-                    'row panel',
-                  ),
-            )
-            .join('') || empty()
+        ? menu
         : branches
             .map((b) =>
               owner()
@@ -157,6 +169,15 @@ function shopPage(id, prices = false, selected) {
             )
             .join('') || empty()
     }</div>
+    ${
+      prices
+        ? ''
+        : '<h2 class="service-title">' +
+          t('Services & prices|الخدمات والأسعار') +
+          '</h2><div class="stack">' +
+          menu +
+          '</div>'
+    }
     <p>${policy(s)}</p></section>`
 }
 const policy = (s) =>
@@ -179,7 +200,7 @@ function booking([, id, bid, vid, pid, date, time], params) {
     return empty('Booking unavailable|الحجز غير متاح')
   const suffix = params.size ? '?' + esc(params.toString()) : ''
   const base = 'book/' + id,
-    preferred = params.get('service')
+    preferred = shopServices(id).find((s) => s.id === params.get('service'))?.id
   const b = branches.find((b) => b.id === bid) || (branches.length === 1 ? branches[0] : null)
   const v = b && shopServices(id).find((v) => v.id === (vid || (!bid && preferred)))
   const staff = b && v ? team(b.id).filter((p) => p.services.includes(v.id)) : []
@@ -225,7 +246,7 @@ function booking([, id, bid, vid, pid, date, time], params) {
   } else {
     step = 4
     back = staffPath + suffix
-    date = date || day()
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) date = day()
     const available = slots(p, v, date, old?.id)
     title = 'Choose a date & time|اختر التاريخ والوقت'
     body =
@@ -237,6 +258,11 @@ function booking([, id, bid, vid, pid, date, time], params) {
         `min="${day()}" data-path="${datePath}"`,
       ) +
       `<div class="slots">${available.map((m) => link(datePath + '/' + date + '/' + m + suffix, clock(m), 'button')).join('') || empty('No appointments available|لا توجد مواعيد متاحة')}</div>`
+    if (time && !available.includes(+time))
+      body =
+        empty(
+          'That appointment is no longer available. Choose another time.|هذا الموعد لم يعد متاحًا. اختر وقتًا آخر.',
+        ) + body
     if (time && available.includes(+time)) {
       step = 5
       title = 'Review appointment|راجع الموعد'
@@ -245,22 +271,30 @@ function booking([, id, bid, vid, pid, date, time], params) {
       actions.confirm = () => {
         if (!customer()) {
           if (owner()) return go(landing())
-          pendingBooking = location.hash.slice(1)
+          setPending(datePath + '/' + date + '/' + time)
           return go('login')
         }
         if (old && old.user !== customer().id) return go(landing())
-        if (!slots(p, v, date, old?.id).includes(+time) || (old && !canChange(old))) return go(back)
+        const latestBarber = find('barbers', p.id),
+          latestService = find('services', v.id)
+        if (
+          latestBarber !== p ||
+          latestService !== v ||
+          !slots(p, v, date, old?.id).includes(+time) ||
+          (old && !canChange(old))
+        )
+          return render(false)
         const item = appointment(customer().id, p, v, date, +time)
         if (old) Object.assign(old, item, { id: old.id })
         else db.bookings.push(item)
-        pendingBooking = ''
         save()
+        setPending('')
         go('customer/upcoming')
         notice('Booking confirmed|تم تأكيد الحجز')
       }
     }
   }
-  return `<section class="page narrow stack">${link(back, icon('arrow-left') + t('Back|رجوع'), 'plain')}<div class="eyebrow">${step} / 5</div><h1>${t(title)}</h1><p>${[shop, b, v, p].filter(Boolean).map(label).join(' · ')}</p>${body || empty('No appointments available|لا توجد مواعيد متاحة')}</section>`
+  return `<section class="page narrow stack">${link(back, icon('arrow-left') + t('Back|رجوع'), 'plain')}<div class="eyebrow">${step} / 5</div><h1>${t(title)}</h1><p>${[shop, b, v, p].filter(Boolean).map(label).join(' · ')}</p>${body || empty('No appointments available|لا توجد مواعيد متاحة')}${pendingBooking ? btn('abandon', t('Cancel booking process|إلغاء عملية الحجز'), 'plain') : ''}</section>`
 }
 changes.slotDate = (e) => {
   if (e.value >= day())

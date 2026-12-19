@@ -2,10 +2,15 @@
   "name": "7-studio-prototype",
   "private": true,
   "scripts": {
-    "test": "node tests/browser.cjs && node tests/location.cjs && node tests/access.cjs"
+    "start":"node server.cjs",
+    "test": "node tests/browser.cjs && node tests/location.cjs && node tests/access.cjs && node tests/sharing.cjs"
   },
   "devDependencies": {
     "playwright": "1.66.1",
     "prettier": "^3.5.0"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "qrcode-generator": "^2.0.4"
   }
 }

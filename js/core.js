@@ -44,7 +44,16 @@ const pretty = (d) =>
   })
 // The active identity is deliberately scoped to this page load.
 let activeUserId = null
-let pendingBooking = ''
+let pendingBooking = sessionStorage.getItem('pendingBooking') || ''
+function setPending(path) {
+  pendingBooking = path
+  if (path) sessionStorage.setItem('pendingBooking', path)
+  else sessionStorage.removeItem('pendingBooking')
+}
+actions.abandon = () => {
+  setPending('')
+  go('home')
+}
 const session = () => find('users', activeUserId)
 const currentRole = () => session()?.role ?? 'guest'
 const customer = () => (currentRole() === 'customer' ? session() : null)

@@ -1330,6 +1330,60 @@ dialog h2 {
     margin-bottom: 24px;
   }
 }
+.share {
+  display: grid;
+  grid-template-columns: 145px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.qr {
+  background: white;
+  border-radius: 12px;
+  padding: 6px;
+  width: 145px;
+}
+.qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.public-url {
+  direction: ltr;
+  overflow-wrap: anywhere;
+  color: var(--gold);
+}
+.monogram {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border: 1px solid var(--gold);
+  border-radius: 50%;
+  font: 600 24px Playfair;
+  color: var(--gold);
+  background: var(--bg);
+  margin-bottom: 14px;
+}
+.service-title {
+  margin: 32px 0 18px;
+}
+#mapPreview iframe {
+  border: 0;
+  border-radius: 10px;
+  margin-top: 10px;
+}
+summary {
+  cursor: pointer;
+  color: var(--gold);
+}
+@media (max-width: 740px) {
+  .share {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .qr {
+    margin: auto;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
