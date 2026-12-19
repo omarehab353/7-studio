@@ -1,5 +1,7 @@
 node_modules/
 samples/
+/public/js/
+/public/assets/
 
 # Environment files and local credentials
 .env
