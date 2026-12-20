@@ -71,7 +71,7 @@ actions.redeem = (i) => {
   }
 }
 function profile(person) {
-  return `<form class="panel stack" id="profile">${photoField(person)}${field('Full name|الاسم الكامل', 'name', person.name)}${field('Email|البريد الإلكتروني', 'email', person.email, 'email')}${phone(person.phone)}${submit()}</form>`
+  return `<form class="panel stack" id="profile">${photoField(person)}${field('Full name|الاسم الكامل', 'name', person.name)}${field('Email|البريد الإلكتروني', 'email', person.email, 'email', person.googleLinked ? 'required readonly' : 'required')}${phone(person.phone)}${submit()}</form>${person.googleLinked ? '<p>' + t('Google connected|تم ربط جوجل') + '</p>' : providers.google ? googleBox('linkGoogle') : ''}`
 }
 const phone = (value) =>
   field(
@@ -161,7 +161,7 @@ actions.choose = (role) =>
 function forgotPassword(key) {
   return `<section class="page narrow stack">${link('login/' + key, icon('arrow-left') + t('Back to login|العودة لتسجيل الدخول'), 'plain')}
  <h1>${t('Forgot Password?|نسيت كلمة المرور؟')}</h1>
- <p>${hosted ? t('Password reset email is unavailable. Return to login to retry.|استعادة كلمة المرور بالبريد غير متاحة. ارجع لتسجيل الدخول للمحاولة مجدداً.') : t('This local demo can’t send password reset emails. Return to login to retry or use the demo account.|لا يمكن لهذه النسخة المحلية إرسال رسائل إعادة تعيين كلمة المرور. ارجع لتسجيل الدخول للمحاولة مجددًا أو استخدم الحساب التجريبي.')}</p></section>`
+ ${providers.reset ? `<form id="forgot" class="stack">${field('Email|البريد الإلكتروني', 'email', '', 'email')}${submit('Send reset link|إرسال رابط الاستعادة')}</form>` : `<p>${hosted ? t('Password reset email is unavailable. Return to login to retry.|استعادة كلمة المرور بالبريد غير متاحة. ارجع لتسجيل الدخول للمحاولة مجدداً.') : t('This local demo can’t send password reset emails. Return to login to retry or use the demo account.|لا يمكن لهذه النسخة المحلية إرسال رسائل إعادة تعيين كلمة المرور. ارجع لتسجيل الدخول للمحاولة مجددًا أو استخدم الحساب التجريبي.')}</p>`}</section>`
 }
 function auth(register, key) {
   const role = authRole(key)
@@ -187,8 +187,7 @@ function auth(register, key) {
  ${register && ownerForm ? field('Business Name|اسم النشاط التجاري', 'businessName') : ''}
  ${register ? '' : link('forgot/' + key, t('Forgot Password?|نسيت كلمة المرور؟'), 'plain')}
  ${register ? submit(title).replace('<button', '<button disabled') : submit(title)}
- <button type="button" disabled>${t(register ? 'Sign up with Google|إنشاء حساب باستخدام Google' : 'Continue with Google|المتابعة عبر Google')}</button>
- <small>${t('Requires future Google OAuth integration.|يتطلب تكامل Google OAuth لاحقاً.')}</small>
+ ${providers.google ? googleBox(register ? 'register' : 'login') : '<small>' + t('Google sign-in is unavailable.|تسجيل الدخول بجوجل غير متاح.') + '</small>'}
  ${link((register ? 'login/' : 'register/') + key, t(register ? 'Already registered? Log in|لديك حساب؟ سجّل الدخول' : ownerForm ? 'Business Owner Registration|تسجيل صاحب عمل' : 'Customer Registration|تسجيل عميل'), 'plain')}
  ${register || hosted ? '' : btn('demo ' + role, t('Try demo account|تجربة حساب تجريبي'))}</form></section>`
 }

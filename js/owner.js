@@ -289,7 +289,12 @@ actions.edit = (table, id) => {
       return
     if (table === 'branches' && v.mapsUrl) {
       try {
-        const result = v.mapsUrl === r.mapsUrl && validPoint(r) ? r : await resolveBranch(v.mapsUrl)
+        const result =
+          form.preview?.url === v.mapsUrl
+            ? form.preview.result
+            : v.mapsUrl === r.mapsUrl && validPoint(r)
+              ? r
+              : await resolveBranch(v.mapsUrl)
         if (!$('dialog').open || !form.isConnected || form.elements.mapsUrl.value.trim() !== v.mapsUrl)
           return
         v.latitude = result.latitude

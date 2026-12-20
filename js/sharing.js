@@ -56,6 +56,9 @@ actions.copy = async (id, bid) => {
   }
 }
 const mapMessages = {
+  quota:
+    'Lookup limit reached. Paste a pin or enter coordinates.|وصلت إلى الحد المسموح. أضف دبوسًا أو أدخل الإحداثيات.',
+  owner: 'Sign in as the business owner to look up addresses.|سجّل الدخول كصاحب عمل للبحث عن العنوان.',
   invalid: 'Paste a valid Google Maps location link.|أدخل رابط موقع صالح من خرائط جوجل.',
   expand:
     'Start the Maps server or paste an expanded pin link with coordinates.|شغّل خادم الخرائط أو الصق رابط دبوس كاملًا بالإحداثيات.',
@@ -76,7 +79,10 @@ async function resolveBranch(value) {
   try {
     const response = await fetch('/api/maps/resolve', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(accessToken ? { Authorization: accessToken } : {}),
+      },
       body: JSON.stringify({ url: value }),
       signal: AbortSignal.timeout(15000),
     })
@@ -98,6 +104,7 @@ function mapFields(r) {
       'url',
       `dir="ltr" placeholder="${t('Paste your Google Maps link here|الصق رابط خرائط جوجل هنا')}" maxlength="4096"`,
     ) +
+    (providers.maps ? btn('addressPin', t('Find address on map|تحديد العنوان على الخريطة')) : '') +
     btn('previewMap', t('Preview location|معاينة الموقع')) +
     '<div id="mapPreview" aria-live="polite"></div>'
   )
@@ -107,6 +114,25 @@ function previewPoint(point) {
   $('#mapPreview').innerHTML =
     `<small>${esc(point.address || pair)}</small><iframe loading="lazy" title="${t('Branch location|موقع الفرع')}" width="100%" height="185" src="https://www.google.com/maps?q=${pair}&amp;z=16&amp;output=embed"></iframe>`
 }
+actions.addressPin = async () => {
+  const form = $('#entity'),
+    address = form.elements.address.value.trim()
+  if (!address) return error('Enter a branch address first.|أدخل عنوان الفرع أولاً.')
+  const target = $('#mapPreview')
+  target.textContent = t('Finding address…|جار البحث عن العنوان…')
+  try {
+    const result = await resolveBranch(
+      'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(address),
+    )
+    if (!form.isConnected || form.elements.address.value.trim() !== address) return
+    form.elements.mapsUrl.value = ''
+    form.elements.latitude.value = result.latitude
+    form.elements.longitude.value = result.longitude
+    previewPoint(result)
+  } catch (e) {
+    target.textContent = t(mapMessages[e.message] || mapMessages.expand)
+  }
+}
 actions.previewMap = async () => {
   const form = $('#entity'),
     input = form.elements.mapsUrl
@@ -115,6 +141,9 @@ actions.previewMap = async () => {
   try {
     const result = await resolveBranch(value)
     if (!form.isConnected || input.value.trim() !== value) return
+    form.preview = { url: value, result }
+    form.elements.latitude.value = result.latitude
+    form.elements.longitude.value = result.longitude
     previewPoint(result)
     if (result.address) form.elements.address.value = result.address
   } catch (err) {

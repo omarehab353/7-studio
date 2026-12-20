@@ -50,9 +50,13 @@ function guard(parts, params) {
   if (section) {
     if (page === 'owner' ? !owner() : !customer()) return landing()
     if (!section.some((tab) => tab[0] === key) || parts.length !== 2) return landing()
-  } else if (['login', 'register', 'forgot'].includes(page)) {
+  } else if (['login', 'register', 'forgot', 'reset'].includes(page)) {
     if (session()) return landing()
-    if ((page === 'forgot' && !key) || parts.length > 2 || (key && !['customer', 'owner'].includes(key)))
+    if (
+      (['forgot', 'reset'].includes(page) && !key) ||
+      parts.length > 2 ||
+      (key && !['customer', 'owner'].includes(key))
+    )
       return page === 'register' ? 'register' : 'login'
   } else if (page === 'book') {
     if (owner() || (params.has('edit') && !customer())) return landing()
@@ -87,6 +91,7 @@ function render(scroll = true) {
     register: () => auth(true, key),
     login: () => auth(false, key),
     forgot: () => forgotPassword(key),
+    reset: () => resetPage(key, new URLSearchParams(params)),
     customer: () => customerPage(key),
     owner: () => ownerPage(key),
   }
@@ -101,6 +106,7 @@ function render(scroll = true) {
     (views[page] || home)()
   $('footer').innerHTML =
     `<div class="wrap row">${brand()}${$('meta[name="studio-api"]') ? (hosted ? '<a href="/?local">' + t('Local archive & demo|الأرشيف المحلي والتجربة') + '</a>' : '<a href="/">' + t('Return to server|العودة للخادم') + '</a>') : ''}<small>© ${new Date().getFullYear()} 7 STUDIO</small></div>`
+  if ($('#googleButton')) initGoogle()
   const tab = $('aside nav .active')
   if (tab && tab.parentElement.scrollWidth > tab.parentElement.clientWidth)
     tab.scrollIntoView({ block: 'nearest', inline: 'center' })

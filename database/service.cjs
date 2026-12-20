@@ -2,6 +2,7 @@ const { randomUUID: uid, randomBytes, createHash, pbkdf2, timingSafeEqual } = re
 const { promisify } = require('node:util')
 const { transaction, media } = require('./store.cjs')
 const { checks, availableTimes, renameSlug, migrateSlugs } = require('../js/rules.js')
+const identity = require('./identity.cjs')
 const digest = (value) => createHash('sha256').update(value).digest('hex')
 function check(ok, code = 'invalid') {
   if (!ok) throw Object.assign(Error(code), { reason: code })
@@ -18,8 +19,8 @@ function view(d, u) {
     .filter((p) => p === u || bookings.some((b) => b.user === p.id))
     .map((p) => {
       if (p !== u) return { id: p.id, name: p.name, image: p.image, email: p.email, phone: p.phone }
-      const { verifier, ...safe } = p
-      return safe
+      const { verifier, googleSub, ...safe } = p
+      return { ...safe, googleLinked: Boolean(googleSub) }
     })
   const visible = (table, key) =>
     d[table].filter((x) => !x.removed || bookings.some((b) => b[key] === x.id))
@@ -240,9 +241,26 @@ module.exports = async (req, res) => {
     check(req.is('application/json'))
     const { op, r = {}, image, id } = req.body
     const hash = digest(req.get('authorization') || '')
-    const auth = op === 'register' || op === 'login'
+    if (op === 'googleNonce') return res.json(await identity.challenge())
+    if (op === 'forgot') {
+      check(identity.features().reset, 'mail')
+      require('@vercel/functions').waitUntil(
+        identity.forgot(r).catch(() => console.error('Recovery request failed')),
+      )
+      return res.json({ ok: true })
+    }
+    if (op === 'reset') {
+      await identity.reset(r)
+      return res.json({ ok: true })
+    }
+    const federated = op === 'google' || op === 'linkGoogle'
+    const google = federated ? await identity.verifyGoogle(r.credential) : null
+    const auth = op === 'register' || op === 'login' || federated
     let salt, derived, token
-    if (auth) {
+    if (federated) {
+      check(['customer', 'business_owner'].includes(r.role))
+      token = randomBytes(32).toString('hex')
+    } else if (auth) {
       check(
         ['customer', 'business_owner'].includes(r.role) &&
           valid(r.email, 254) &&
@@ -268,7 +286,29 @@ module.exports = async (req, res) => {
       migrateSlugs(d.shops)
       let u, target
       if (auth) {
-        if (op === 'register') {
+        if (federated) {
+          identity.consumeGoogle(d, google)
+          const linked = d.users.find((x) => x.googleSub === google.sub)
+          if (op === 'linkGoogle') {
+            u = authorize(d, hash)
+            check(!linked && !u.googleSub && u.email === google.email, 'link')
+            u.googleSub = google.sub
+            d.sessions = d.sessions.filter((s) => s.hash !== hash)
+          } else if (r.register === true) {
+            check(!linked && !d.users.some((x) => x.email === google.email), 'link')
+            u = { id: uid(), role: r.role, googleSub: google.sub, favorites: [], rewards: [] }
+            profile(d, u, { name: google.name || r.name, email: google.email, phone: r.phone })
+            if (u.role === 'business_owner') {
+              check(valid(r.businessName))
+              u.businessName = r.businessName
+            }
+            d.users.push(u)
+          } else {
+            check(linked, 'link')
+            u = linked
+          }
+          check(u.role === r.role, 'role')
+        } else if (op === 'register') {
           u = { id: salt, role: r.role, verifier: derived.toString('hex'), favorites: [], rewards: [] }
           profile(d, u, r)
           if (u.role === 'business_owner') {
@@ -279,7 +319,7 @@ module.exports = async (req, res) => {
         } else {
           u = by(d.users, salt)
           check(
-            u &&
+            u?.verifier &&
               u.email === r.email.toLowerCase() &&
               timingSafeEqual(derived, Buffer.from(u.verifier, 'hex')),
             'login',
@@ -300,7 +340,10 @@ module.exports = async (req, res) => {
       if (!auth && !['load', 'logout'].includes(op)) {
         check(u, 'denied')
         if (op === 'profile') {
+          const previous = u.email
+          check(!u.googleSub || r.email.toLowerCase() === u.email, 'link')
           profile(d, u, r)
+          if (previous !== u.email) d.resets = d.resets?.filter((x) => x.id !== u.id)
           target = u
         } else if (op === 'entity') target = entity(d, u, req.body)
         else if (op === 'favorite') {
@@ -333,7 +376,7 @@ module.exports = async (req, res) => {
           target.image = staged || null
         }
       }
-      return { data: view(d, u), user: u?.id, token }
+      return { data: view(d, u), user: u?.id, token, features: identity.features() }
     })
     staged = null
     if (removed) await media('delete', removed).catch(() => {})

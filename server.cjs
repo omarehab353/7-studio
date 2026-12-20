@@ -27,6 +27,17 @@ app.post('/api/maps/resolve', async (req, res) => {
     const key = process.env.GOOGLE_MAPS_API_KEY
     const point = target.latitude != null
     if (!key) return point ? res.json(target) : fail('key')
+    if (mode === 'demo') return point ? res.json(target) : fail('key')
+    const { digest, limit } = require('./database/identity.cjs')
+    const hash = digest(req.get('authorization') || '')
+    const allowed = await require('./database/store.cjs').transaction((d) => {
+      const session = d.sessions.find((s) => s.hash === hash && s.until > Date.now())
+      if (!session || !d.users.some((u) => u.id === session.user && u.role === 'business_owner'))
+        return 'owner'
+      if (!limit(d, 'map:' + session.user, 10, 60000) || !limit(d, 'maps', 100, 86400000)) return 'quota'
+      return 'ok'
+    })
+    if (allowed !== 'ok') return point ? res.json(target) : fail(allowed)
     const params = new URLSearchParams({
       key,
       ...(point
@@ -41,6 +52,7 @@ app.post('/api/maps/resolve', async (req, res) => {
     const { results, status } = await result.json()
     const match = results?.[0]
     if (point) return res.json({ ...target, address: match?.formatted_address })
+    if (status === 'OVER_QUERY_LIMIT' || status === 'OVER_DAILY_LIMIT') return fail('quota')
     if (status === 'REQUEST_DENIED') return fail('key')
     if (
       !match ||

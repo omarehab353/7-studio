@@ -1,6 +1,13 @@
+let providers = {}
 let accessToken = '',
   saving = false
 const messages = {
+  google:
+    'Google verification failed. Reload and try again.|تعذر التحقق من جوجل. أعد تحميل الصفحة وحاول مجدداً.',
+  link: 'Use the linked Google account. For an existing password account, sign in and connect Google in Profile settings first.|استخدم حساب جوجل المرتبط. للحساب الحالي سجّل الدخول بكلمة المرور واربط جوجل من الإعدادات أولاً.',
+  expired:
+    'This link is invalid or expired. Request another link.|الرابط غير صالح أو انتهت صلاحيته. اطلب رابطاً جديداً.',
+  mail: 'Password recovery email is unavailable.|استعادة كلمة المرور بالبريد غير متاحة.',
   server:
     'Could not save or load data. Check the connection and storage configuration.|تعذر حفظ أو تحميل البيانات. تحقق من الاتصال وإعدادات التخزين.',
   invalid: 'Check the entered details.|تحقق من البيانات المدخلة.',
@@ -31,7 +38,7 @@ async function syncStudio(payload) {
   saving = true
   try {
     const response = await requestStudio(payload)
-    const { data, token, user, code } = await response.json()
+    const { data, token, user, code, features } = await response.json()
     if (!response.ok) {
       if (['slot', 'changed', 'policy', 'denied'].includes(code)) {
         if (code === 'denied') accessToken = ''
@@ -45,6 +52,7 @@ async function syncStudio(payload) {
       error(messages[code] || messages.server)
       return false
     }
+    if (features) providers = features
     if (token) accessToken = token
     Object.assign(db, data)
     activeUserId = user || null
@@ -197,7 +205,7 @@ function passwordHelp() {
   return `<div class="password-help">${btn('reveal', t('Show password|إظهار كلمة المرور'), 'plain')}<meter min="0" max="5" value="0"></meter><strong aria-live="polite"></strong>${requirements.map((x) => `<small>○ ${t(x)}</small>`).join('')}<div role="alert"></div></div>`
 }
 actions.reveal = () => {
-  const f = $('#auth'),
+  const f = $('#auth') || $('#reset'),
     show = f.elements.password.type === 'password'
   for (const input of [f.elements.password, f.elements.confirmPassword])
     input.type = show ? 'text' : 'password'
