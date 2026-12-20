@@ -51,24 +51,48 @@ function availableTimes(barber, service, date, ignore, bookings) {
     new Date(date).toISOString().slice(0, 10) !== date
   )
     return []
-  const range = barber.hours[new Date(date).getUTCDay()]
   if (
-    !range ||
     barber.removed ||
     service.removed ||
     !barber.services.includes(service.id) ||
     !(service.duration >= 1)
   )
     return []
-  const busy = barber.blocks.filter((b) => b.date === date).map((b) => [b.start, b.end])
-  for (const b of bookings)
-    if (b.barber === barber.id && b.date === date && b.id !== ignore && b.status !== 2)
-      busy.push([b.time, b.time + b.duration])
-  const result = []
-  for (let t = range[0]; t + service.duration <= range[1]; t += service.duration) {
-    if (start + t * 60000 > Date.now() && !busy.some(([a, b]) => t < b && t + service.duration > a))
-      result.push(t)
+  const duration = service.duration,
+    step = barber.interval || duration
+  if (!Number.isInteger(step) || step < 1) return []
+  const busy = []
+  const offset = (d) => (Date.parse(d + 'T00:00:00+04:00') - start) / 60000
+  for (const block of barber.blocks) {
+    const base = offset(block.date)
+    busy.push([base + block.start, base + block.end])
   }
-  return result
+  for (const b of bookings)
+    if (b.barber === barber.id && b.id !== ignore && b.status !== 2) {
+      const from = offset(b.date) + b.time
+      busy.push([from, from + b.duration])
+    }
+  const weekday = new Date(date).getUTCDay()
+  for (const shift of [-1, 0, 1]) {
+    for (const pause of barber.breaks || []) {
+      if (pause.weekday != null && pause.weekday !== (weekday + shift + 7) % 7) continue
+      busy.push([
+        shift * 1440 + pause.start,
+        shift * 1440 + pause.end + (pause.end < pause.start ? 1440 : 0),
+      ])
+    }
+  }
+  const result = new Set()
+  for (const shift of [-1, 0]) {
+    const h = barber.hours[(weekday + shift + 7) % 7]
+    if (!h) continue
+    const from = shift * 1440 + h[0],
+      to = shift * 1440 + h[1] + (h[1] < h[0] ? 1440 : 0)
+    for (let m = from; m + duration <= to && m < 1440; m += step) {
+      if (m >= 0 && start + m * 60000 > Date.now() && !busy.some(([a, b]) => m < b && m + duration > a))
+        result.add(m)
+    }
+  }
+  return [...result].sort((a, b) => a - b)
 }
 if (typeof module !== 'undefined') module.exports = { checks, migrateSlugs, renameSlug, availableTimes }

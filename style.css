@@ -1975,3 +1975,16 @@ body .portrait img.ready{display:block}
 .password-help .met{color:#146045}
 .password-help strong{grid-column:2;grid-row:1;text-align:end}
 .storage-note { padding-block: 10px; text-align: center; font-size: 0.875rem; color: #294572; background: #eef4ff; overflow-wrap: anywhere; }
+
+.date-track {display:flex; align-items:center; gap:8px;min-width:0}
+.date-track .round {flex:none}
+.date-strip {display:flex;gap:10px;overflow-x:auto;min-width:0;scroll-snap-type:x proximity;scrollbar-width:thin;padding:6px 0 12px}
+.date-strip [data-date] {flex:0 0 54px;display:grid;justify-items:center;gap:8px;padding:0;background:none;border:none;color:#1746a2;font-size:12px;text-transform:uppercase;scroll-snap-align:start;opacity:1}
+.date-strip b {position:relative;display:grid;place-items:center;height:50px;width:50px;border-radius:50%;font-size:16px;background:white;border:1px solid #3478f6}
+.date-strip a[aria-current] b,.date-strip a:hover b {color:white;background:#e31b36;border-color:#e31b36}
+.date-strip button:disabled b {color:#77758a;background:#f0eff5;border-color:#dedde6}
+.date-strip button:disabled b:after {content:'';height:2px;width:94%;background:#77758a;transform:rotate(-45deg);position:absolute}
+.date-strip :focus-visible {outline:2px solid #1746a2;outline-offset:-2px}
+.date-track {width:100%;max-width:100%}
+.narrow.stack:has(.date-track) {grid-template-columns:minmax(0,1fr)}
+[dir=rtl] .date-track .round {transform:scaleX(-1)}

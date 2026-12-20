@@ -13,6 +13,7 @@ const interval = (h) =>
   Array.isArray(h) && h.length === 2 && number(h[0], 0, 1439) && number(h[1], h[0] + 1, 1440)
 const by = (rows, id) => rows.find((x) => x.id === id)
 function view(d, u) {
+  const settings = d.settings || {}
   const own = (s) => !!u && s.owner === u.id
   const bookings = d.bookings.filter((b) => u && (b.user === u.id || own(by(d.shops, b.shop))))
   const users = d.users
@@ -26,8 +27,16 @@ function view(d, u) {
     d[table].filter((x) => !x.removed || bookings.some((b) => b[key] === x.id))
   const shops = visible('shops', 'shop').map(({ owner, ...s }) => ({
     ...s,
+    suspended: Boolean(s.suspended || by(d.users, owner)?.suspended),
     ...(owner === u?.id ? { owner } : {}),
   }))
+  for (const shop of shops) {
+    const reviews = (d.reviews || []).filter((x) => x.shop === shop.id && !x.hidden)
+    if (reviews.length) {
+      shop.count = reviews.length
+      shop.rating = reviews.reduce((n, x) => n + x.rating, 0) / reviews.length
+    }
+  }
   const barbers = visible('barbers', 'barber').map((p) => {
     if (own(by(d.shops, by(d.branches, p.branch).shop))) return p
     const blocks = [
@@ -45,6 +54,17 @@ function view(d, u) {
     return { ...p, blocks }
   })
   return {
+    settings,
+    reviews: (d.reviews || [])
+      .filter((x) => !x.hidden || x.user === u?.id)
+      .map(({ shop, branch, rating, text, createdAt, user, booking, hidden }) => ({
+        shop,
+        branch,
+        rating,
+        text,
+        createdAt,
+        ...(user === u?.id ? { booking, hidden } : {}),
+      })),
     shops,
     users,
     barbers,
@@ -66,6 +86,8 @@ function entity(d, u, { table, id, r }) {
   const shop =
     table === 'shops' ? old : by(d.shops, table === 'barbers' ? branch?.shop : old?.shop || r.shop)
   if (old || table !== 'shops') check(shop && shop.owner === u.id && !shop.removed, 'denied')
+  if (!old && table === 'shops') check(!d.settings?.shopsClosed, 'closed')
+  check(!shop?.suspended && !branch?.suspended && !old?.suspended, 'closed')
   if (r.removed) {
     const ref = { shops: 'shop', branches: 'branch', services: 'service', barbers: 'barber' }[table]
     check(old && !d.bookings.some((b) => !b.status && b[ref] === id))
@@ -105,7 +127,17 @@ function entity(d, u, { table, id, r }) {
         ),
     )
     check(
-      Array.isArray(r.hours) && r.hours.length === 7 && r.hours.every((h) => h === null || interval(h)),
+      Array.isArray(r.hours) &&
+        r.hours.length === 7 &&
+        r.hours.every(
+          (h) =>
+            h === null ||
+            (Array.isArray(h) &&
+              h.length === 2 &&
+              number(h[0], 0, 1439) &&
+              number(h[1], 0, 1440) &&
+              h[0] !== h[1]),
+        ),
     )
     check(
       Array.isArray(r.blocks) &&
@@ -114,7 +146,20 @@ function entity(d, u, { table, id, r }) {
             typeof b.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(b.date) && interval([b.start, b.end]),
         ),
     )
+    check(r.interval == null || [30, 45, 60, 90].includes(r.interval))
+    check(
+      Array.isArray(r.breaks ?? []) &&
+        (r.breaks ?? []).every(
+          (b) =>
+            (b.weekday === null || number(b.weekday, 0, 6)) &&
+            number(b.start, 0, 1439) &&
+            number(b.end, 0, 1439) &&
+            b.start !== b.end,
+        ),
+    )
     Object.assign(item, {
+      interval: r.interval ?? null,
+      breaks: (r.breaks ?? []).map(({ weekday, start, end }) => ({ weekday, start, end })),
       branch: branch.id,
       services: r.services,
       hours: r.hours,
@@ -169,11 +214,13 @@ function booking(d, u, { id, op, r, status }) {
     check(r.previous === b.date + '/' + b.time, 'changed')
   }
   check(op === 'book')
+  check(!d.settings?.bookingsClosed, 'closed')
   const p = by(d.barbers, (b || r).barber),
     v = by(d.services, (b || r).service)
   const branch = by(d.branches, p?.branch),
     shop = by(d.shops, v?.shop)
   check(p && v && branch && shop && !branch.removed && !shop.removed && branch.shop === shop.id, 'slot')
+  check(!shop.suspended && !branch.suspended && !by(d.users, shop.owner)?.suspended, 'closed')
   check(b || (v.price === r.price && v.duration === r.duration), 'changed')
   check(
     typeof r.date === 'string' &&
@@ -215,7 +262,7 @@ function profile(d, u, r) {
 function authorize(d, hash) {
   d.sessions = d.sessions.filter((s) => s.until > Date.now())
   const u = by(d.users, d.sessions.find((s) => s.hash === hash)?.user)
-  check(u, 'denied')
+  check(u && !u.suspended, 'denied')
   return u
 }
 async function picture(image) {
@@ -286,6 +333,12 @@ module.exports = async (req, res) => {
       migrateSlugs(d.shops)
       let u, target
       if (auth) {
+        if (op === 'register' || (op === 'google' && r.register === true)) {
+          check(
+            r.role === 'customer' ? !d.settings?.customersClosed : !d.settings?.shopsClosed,
+            'closed',
+          )
+        }
         if (federated) {
           identity.consumeGoogle(d, google)
           const linked = d.users.find((x) => x.googleSub === google.sub)
@@ -302,6 +355,7 @@ module.exports = async (req, res) => {
               check(valid(r.businessName))
               u.businessName = r.businessName
             }
+            u.createdAt = Date.now()
             d.users.push(u)
           } else {
             check(linked, 'link')
@@ -315,6 +369,7 @@ module.exports = async (req, res) => {
             check(valid(r.businessName))
             u.businessName = r.businessName
           }
+          u.createdAt = Date.now()
           d.users.push(u)
         } else {
           u = by(d.users, salt)
@@ -326,6 +381,7 @@ module.exports = async (req, res) => {
           )
           check(u.role === r.role, 'role')
         }
+        check(!u.suspended, 'closed')
         d.sessions.push({ hash: digest(token), user: u.id, until: Date.now() + 86400000 })
       } else if (op === 'logout') d.sessions = d.sessions.filter((s) => s.hash !== hash)
       else if (req.get('authorization')) u = authorize(d, hash)
@@ -346,7 +402,28 @@ module.exports = async (req, res) => {
           if (previous !== u.email) d.resets = d.resets?.filter((x) => x.id !== u.id)
           target = u
         } else if (op === 'entity') target = entity(d, u, req.body)
-        else if (op === 'favorite') {
+        else if (op === 'review') {
+          const b = by(d.bookings, id)
+          check(
+            u.role === 'customer' &&
+              b?.user === u.id &&
+              b.status === 1 &&
+              number(r.rating, 1, 5) &&
+              valid(r.text, 1500),
+          )
+          d.reviews ??= []
+          check(!d.reviews.some((x) => x.booking === id), 'changed')
+          d.reviews.push({
+            id: uid(),
+            booking: id,
+            shop: b.shop,
+            branch: b.branch,
+            user: u.id,
+            rating: r.rating,
+            text: r.text,
+            createdAt: Date.now(),
+          })
+        } else if (op === 'favorite') {
           check(u.role === 'customer' && by(d.shops, id))
           u.favorites = u.favorites.includes(id)
             ? u.favorites.filter((x) => x !== id)

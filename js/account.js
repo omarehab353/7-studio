@@ -2,6 +2,7 @@ let providers = {}
 let accessToken = '',
   saving = false
 const messages = {
+  closed: 'Temporarily unavailable. Contact support for help.|الخدمة غير متاحة مؤقتاً. تواصل مع الدعم.',
   google:
     'Google verification failed. Reload and try again.|تعذر التحقق من جوجل. أعد تحميل الصفحة وحاول مجدداً.',
   link: 'Use the linked Google account. For an existing password account, sign in and connect Google in Profile settings first.|استخدم حساب جوجل المرتبط. للحساب الحالي سجّل الدخول بكلمة المرور واربط جوجل من الإعدادات أولاً.',

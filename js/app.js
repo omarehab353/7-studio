@@ -63,6 +63,36 @@ function guard(parts, params) {
   } else if (!['home', 'shop', 'services', 'explore'].includes(page)) return landing()
   return null
 }
+let availabilityTimer,
+  checkingSlots = false
+async function refreshBooking() {
+  if (!hosted || route[0] !== 'book') return
+  const href = location.href
+  if (!saving && !checkingSlots && !document.hidden) {
+    checkingSlots = true
+    const old = db.barbers
+    try {
+      const response = await requestStudio({ op: 'load' })
+      const { data } = await response.json()
+      if (
+        data &&
+        !saving &&
+        location.href === href &&
+        old === db.barbers &&
+        JSON.stringify(data) !== JSON.stringify(db)
+      ) {
+        Object.assign(db, data)
+        render(false)
+      }
+    } catch {
+    } finally {
+      checkingSlots = false
+    }
+  }
+  clearTimeout(availabilityTimer)
+  if (route[0] === 'book') availabilityTimer = setTimeout(refreshBooking, 8000)
+}
+window.addEventListener('focus', refreshBooking)
 function render(scroll = true) {
   actions.close()
   const [path, params] = (
@@ -79,6 +109,8 @@ function render(scroll = true) {
   const [page, key] = route
 
   delete actions.confirm
+  clearTimeout(availabilityTimer)
+  if (hosted && page === 'book') availabilityTimer = setTimeout(refreshBooking, 8000)
   document.documentElement.lang = ar ? 'ar' : 'en'
   document.documentElement.dir = ar ? 'rtl' : 'ltr'
   $('header').innerHTML = header(page)
@@ -103,9 +135,13 @@ function render(scroll = true) {
       : ''
   $('main').innerHTML =
     (environment ? '<div class="wrap storage-note">' + t(environment) + '</div>' : '') +
+    (db.settings?.announcement
+      ? '<div class="wrap storage-note">' + esc(db.settings.announcement) + '</div>'
+      : '') +
     (views[page] || home)()
   $('footer').innerHTML =
-    `<div class="wrap row">${brand()}${$('meta[name="studio-api"]') ? (hosted ? '<a href="/?local">' + t('Local archive & demo|الأرشيف المحلي والتجربة') + '</a>' : '<a href="/">' + t('Return to server|العودة للخادم') + '</a>') : ''}<small>© ${new Date().getFullYear()} 7 STUDIO</small></div>`
+    `<div class="wrap row">${brand()}<small>© ${new Date().getFullYear()} 7 STUDIO</small></div>`
+  $('.date-strip [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' })
   if ($('#googleButton')) initGoogle()
   const tab = $('aside nav .active')
   if (tab && tab.parentElement.scrollWidth > tab.parentElement.clientWidth)
@@ -134,9 +170,10 @@ document.addEventListener('click', async (e) => {
     e.preventDefault()
     if (
       hosted &&
-      /^#(?:owner|customer)\/(?:calendar|overview|reports|customers|upcoming|history|loyalty)$/.test(
-        a.hash,
-      )
+      ((/^#book\//.test(a.hash) && !a.hasAttribute('data-date') && !a.closest('.slots')) ||
+        /^#(?:owner|customer)\/(?:calendar|overview|reports|customers|upcoming|history|loyalty)$/.test(
+          a.hash,
+        ))
     ) {
       if (saving) return
       const start = location.href

@@ -21,7 +21,7 @@ function details(b) {
     p = find('barbers', b.barber)
   return `<div class="identity">${avatar(s, true)}<div><b>${label(s)}</b><small>${label(find('branches', b.branch))}</small></div></div>
  <p>${esc(t(b.title))} · ${money(b.price)} · <span class="status s${b.status}">${t(statuses[b.status])}</span></p>
- <p>${pretty(b.date)} · ${clock(b.time)} – ${clock(b.time + b.duration)}</p><div class="identity">${avatar(p)}${label(p)}</div>`
+ <p>${pretty(b.date)} · ${clock(b.time)} – ${clock((b.time + b.duration) % 1440) + (b.time + b.duration >= 1440 ? t(' next day| اليوم التالي') : '')}</p><div class="identity">${avatar(p)}${label(p)}</div>`
 }
 function bookingList(list, business = false) {
   return `<div class="stack">${
@@ -31,6 +31,7 @@ function bookingList(list, business = false) {
           edit = canChange(b)
         return `<article class="panel">
       ${details(b)}
+      ${hosted && !business && b.status === 1 && !db.reviews?.some((x) => x.booking === b.id) ? btn('review ' + b.id, t('Leave a review|اكتب تقييماً')) : ''}
       ${
         business
           ? `<div class="row"><b class="identity">${avatar(find('users', b.user))}${label(find('users', b.user))}</b>${b.status === 0 ? btn('status ' + b.id, t('Update status|تحديث الحالة')) : ''}</div>`
@@ -42,6 +43,23 @@ function bookingList(list, business = false) {
       })
       .join('') || empty()
   }</div>`
+}
+actions.review = (id) => {
+  modal(
+    t('Review your visit|قيّم زيارتك'),
+    `<form class="stack" id="review">${select(
+      'Rating|التقييم',
+      'rating',
+      [5, 4, 3, 2, 1].map((i) => [i, '★'.repeat(i)]),
+      5,
+    )}${field('Public review|تقييم علني', 'text', '', 'text', 'required maxlength="1500"')}${submit('Publish|نشر')}</form>`,
+  )
+  forms.review = (v) =>
+    commit('Review published|تم نشر التقييم', {
+      op: 'review',
+      id,
+      r: { rating: +v.rating, text: v.text },
+    })
 }
 actions.cancel = (id) =>
   modal(

@@ -7,6 +7,7 @@ if (mode === 'demo') {
 } else {
   app.post('/api/studio', express.json({ limit: '4mb' }), require('./database/service.cjs'))
 }
+app.all(['/control', '/api/control'], express.json({ limit: '8kb' }), require('./database/control.cjs'))
 app.use(express.json({ limit: '8kb' }))
 app.post('/api/maps/resolve', async (req, res) => {
   const fail = (code) => res.status(422).json({ code })

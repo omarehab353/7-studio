@@ -62,7 +62,7 @@ function cards(list, results = false) {
       ${link(
         'shop/' + s.id + (branch ? '/' + branch.id : ''),
         `<img src="assets/${s.photo}.jpg" alt="" loading="lazy"><div class="info">
-        <div class="row"><h3 class="identity">${avatar(s, true)}${label(s)}</h3>${rating(s)}</div>
+        <div class="row"><h3 class="identity">${avatar(s, true)}${label(s)}${s.suspended || branch?.suspended ? '<small>' + t('Temporarily unavailable|غير متاح مؤقتاً') + '</small>' : ''}</h3>${rating(s)}</div>
         <p>${icon('map-pin', 16)} ${branches.length ? label(branches[0]) : t('Dubai|دبي')} ${branches.length > 1 ? ' +' + (branches.length - 1) : ''}</p>
         ${branch?.address ? `<small>${esc(t(branch.address))}</small>` : ''}
         ${km != null ? `<strong class="distance">${distanceText(km)}</strong>` : ''}
@@ -145,8 +145,10 @@ function shopPage(id, prices = false, selected) {
   )
     history.replaceState(null, '', publicUrl(s, selected ? find('branches', selected) : null))
   id = s.id
+  if (s.suspended) return empty('Shop temporarily unavailable|الصالون غير متاح مؤقتاً')
   const branches = shopBranches(id)
   const chosen = branches.find((b) => b.id === selected)
+  if (chosen?.suspended) return empty('Branch temporarily unavailable|الفرع غير متاح مؤقتاً')
   if (selected && !chosen) return empty('Branch unavailable|الفرع غير متاح')
   const suffix = chosen ? '/' + chosen.id : ''
   const menu =
@@ -167,25 +169,31 @@ function shopPage(id, prices = false, selected) {
         ? menu
         : branches
             .map((b) =>
-              owner()
+              b.suspended
                 ? '<div class="panel">' +
                   label(b) +
-                  '<small>' +
-                  esc(t(b.address || '')) +
-                  '</small><small>' +
-                  team(b.id)
-                    .map((p) => avatar(p) + label(p))
-                    .join(' · ') +
-                  '</small></div>'
-                : link(
-                    'book/' + id + '/' + b.id,
-                    `<span>${label(b)}${b.address ? `<small>${esc(t(b.address))}</small>` : ''}<small>${team(
-                      b.id,
-                    )
+                  ' · ' +
+                  t('Temporarily unavailable|غير متاح مؤقتاً') +
+                  '</div>'
+                : owner()
+                  ? '<div class="panel">' +
+                    label(b) +
+                    '<small>' +
+                    esc(t(b.address || '')) +
+                    '</small><small>' +
+                    team(b.id)
                       .map((p) => avatar(p) + label(p))
-                      .join(' · ')}</small></span>${icon('chevron-right')}`,
-                    'row panel',
-                  ),
+                      .join(' · ') +
+                    '</small></div>'
+                  : link(
+                      'book/' + id + '/' + b.id,
+                      `<span>${label(b)}${b.address ? `<small>${esc(t(b.address))}</small>` : ''}<small>${team(
+                        b.id,
+                      )
+                        .map((p) => avatar(p) + label(p))
+                        .join(' · ')}</small></span>${icon('chevron-right')}`,
+                      'row panel',
+                    ),
             )
             .join('') || empty()
     }</div>
@@ -198,7 +206,13 @@ function shopPage(id, prices = false, selected) {
           menu +
           '</div>'
     }
-    <p>${policy(s)}</p></section>`
+    <p>${policy(s)}</p>${(db.reviews || [])
+      .filter((x) => !x.hidden && x.shop === s.id && (!chosen || x.branch === chosen.id))
+      .map(
+        (x) =>
+          `<article class="panel"><b>★ ${x.rating} · ${label(find('branches', x.branch))}</b><p>${esc(x.text)}</p></article>`,
+      )
+      .join('')}</section>`
 }
 const policy = (s) =>
   t(
@@ -208,9 +222,33 @@ const policy = (s) =>
       s.policy +
       ' ساعة.',
   )
+function dateStrip(date, path, suffix, available) {
+  const fmt = new Intl.DateTimeFormat(ar ? 'ar-EG' : 'en-GB', { weekday: 'short', timeZone: 'UTC' })
+  const start = Math.max(0, Math.round((Date.parse(date) - Date.parse(day())) / 86400000) - 3)
+  const cells = Array.from({ length: 42 }, (_, i) => {
+    const d = day(start + i),
+      when = new Date(d),
+      open = available(d).length > 0
+    const inner = `<span>${fmt.format(when)}</span><b>${when.getUTCDate().toLocaleString(ar ? 'ar-EG' : 'en')}</b>`
+    const attrs = `data-date="${d}" aria-label="${pretty(d)}" ${date === d ? 'aria-current="date"' : ''}`
+    return open
+      ? `<a ${attrs} href="#${path}/${d}${suffix}">${inner}</a>`
+      : `<button type="button" ${attrs} disabled>${inner}</button>`
+  }).join('')
+  return `<div class="row"><b>${pretty(date)} · ${t('Dubai time|توقيت دبي')}</b>
+ ${field('Jump to date|انتقل لتاريخ', 'slotDate', date, 'date', `min="${day()}" data-path="${path}"`)}</div>
+ <div class="date-track">${btn('scrollDates -1', icon('arrow-left'), 'round', 'aria-label="' + t('Earlier dates|أيام سابقة') + '"')}<div class="date-strip" tabindex="0">${cells}</div>${btn('scrollDates 1', icon('arrow-right'), 'round', 'aria-label="' + t('Later dates|أيام تالية') + '"')}</div>`
+}
+actions.scrollDates = (direction) =>
+  $('.date-strip').scrollBy({ left: (ar ? -1 : 1) * Number(direction) * 250, behavior: 'smooth' })
+actions.anotherDay = () => {
+  const a = $('.date-strip a') || $('.date-strip')
+  a.focus()
+  a.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' })
+}
 function booking([, id, bid, vid, pid, date, time], params) {
   const shop = find('shops', id),
-    branches = shopBranches(id),
+    branches = shopBranches(id).filter((x) => !x.suspended),
     old = find('bookings', params.get('edit'))
   if (
     !shop ||
@@ -218,12 +256,22 @@ function booking([, id, bid, vid, pid, date, time], params) {
     (params.has('edit') && (!old || !canChange(old) || old.user !== customer()?.id || old.shop !== id))
   )
     return empty('Booking unavailable|الحجز غير متاح')
+  if (
+    shop.suspended ||
+    db.settings?.bookingsClosed ||
+    !branches.length ||
+    find('branches', bid)?.suspended
+  )
+    return empty(messages.closed)
   if (old) {
     bid = old.branch
     vid = old.service
     pid = old.barber
     date ||= old.date
   }
+  const focusDate = params.get('on') || query.date
+  const staffDay = /^\d{4}-\d{2}-\d{2}$/.test(focusDate || '') && focusDate >= day() ? focusDate : day()
+  params.delete('on')
   const suffix = params.size ? '?' + esc(params.toString()) : ''
   const base = 'book/' + id,
     preferred = shopServices(id).find((s) => s.id === params.get('service'))?.id
@@ -266,8 +314,18 @@ function booking([, id, bid, vid, pid, date, time], params) {
     body = staff
       .map((x) =>
         link(
-          staffPath + '/' + x.id + '/' + (query.date >= day() ? query.date : day()) + suffix,
-          avatar(x) + label(x) + icon('chevron-right'),
+          staffPath + '/' + x.id + '/' + staffDay + suffix,
+          avatar(x) +
+            '<span>' +
+            label(x) +
+            '<small>' +
+            pretty(staffDay) +
+            ' · ' +
+            slots(x, v, staffDay).length +
+            ' ' +
+            t('available|متاح') +
+            '</small></span>' +
+            icon('chevron-right'),
           'panel row',
         ),
       )
@@ -276,19 +334,16 @@ function booking([, id, bid, vid, pid, date, time], params) {
     step = 4
     back = old ? 'customer/upcoming' : staffPath + suffix
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) date = day()
-    const available = slots(p, v, date, old?.id).filter(
-      (m) => !old || old.date !== date || old.time !== m,
-    )
+    if (!Number.isFinite(Date.parse(date))) date = day()
+    const choices = (d) =>
+      slots(p, v, d, old?.id).filter((m) => !old || old.date !== d || old.time !== m)
+    const available = choices(date)
     title = 'Choose a date & time|اختر التاريخ والوقت'
     body =
-      field(
-        'Date · Dubai time|التاريخ بتوقيت دبي',
-        'slotDate',
-        date,
-        'date',
-        `min="${day()}" data-path="${datePath}"`,
-      ) +
-      `<div class="slots">${available.map((m) => link(datePath + '/' + date + '/' + m + suffix, clock(m), 'button')).join('') || empty('No appointments available|لا توجد مواعيد متاحة')}</div>`
+      dateStrip(date, datePath, suffix, choices) +
+      `<div class="slots">${available.map((m) => link(datePath + '/' + date + '/' + m + suffix, clock(m), 'button')).join('') || empty('No appointments available on this day.|لا توجد مواعيد متاحة في هذا اليوم.')}</div>`
+    if (!available.length)
+      body += `<div class="actions">${btn('anotherDay', t('Choose Another Day|اختر يوماً آخر'), 'gold')}${link(staffPath + '?on=' + date, t('Choose Another Barber|اختر حلاقاً آخر'), 'button')}</div>${old ? '<small>' + t('Changing barber starts a separate booking. Your original stays confirmed.|اختيار حلاق آخر يبدأ حجزاً منفصلاً ويبقى حجزك الأصلي مؤكداً.') + '</small>' : ''}`
     if (time && !available.includes(+time))
       body =
         empty(

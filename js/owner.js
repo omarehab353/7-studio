@@ -383,22 +383,46 @@ actions.hours = (id) => {
     label(p),
     `<form class="stack" id="schedule">
     <small>${t('Dubai time · Uncheck days off. Existing bookings stay confirmed.|بتوقيت دبي · أزل علامة أيام العطلة. تبقى الحجوزات الحالية مؤكدة.')}</small>
+    ${select('Appointment interval · minutes|الفاصل بين المواعيد بالدقائق', 'interval', [['', t('Use service duration|حسب مدة الخدمة')], ...[30, 45, 60, 90].map((n) => [n, n])], p.interval || '')}
+    <small>${t('An earlier closing time ends the shift the next day. Each booking still needs its full service time.|الإغلاق قبل الفتح يعني انتهاء الدوام في اليوم التالي. يُحجز وقت الخدمة بالكامل.')}</small>
     ${p.hours.map((h, i) => `<div class="hours"><label class="check"><input type="checkbox" name="open${i}" ${h ? 'checked' : ''}>${t(days[i])}</label>${field('Start|من', 'start' + i, clock(h?.[0] ?? 600), 'time')}${field('End|إلى', 'end' + i, clock(h?.[1] ?? 1260), 'time')}</div>`).join('')}
+    <h3>${t('Weekly breaks|الاستراحات الأسبوعية')}</h3>
+    ${(p.breaks || []).map((pause, i) => `<label class="check"><input type="checkbox" name="pause${i}" checked>${pause.weekday == null ? t('Daily|يومياً') : t(days[pause.weekday])} · ${clock(pause.start)} – ${clock(pause.end)}</label>`).join('')}
+    ${select('Add a break|أضف استراحة', 'breakDay', [['', t('No new break|بدون استراحة جديدة')], ['daily', t('Daily|يومياً')], ...days.map((d, i) => [i, t(d)])], '')}
+    <div class="actions">${field('Break starts|بداية الاستراحة', 'pauseFrom', '13:00', 'time')}${field('Break ends|نهاية الاستراحة', 'pauseTo', '13:30', 'time')}</div>
     <h3>${t('Blocked times|الأوقات المحجوبة')}</h3>
     ${p.blocks.map((b, i) => `<label class="check"><input type="checkbox" name="keep${i}" checked>${pretty(b.date)} · ${clock(b.start)} – ${clock(b.end)}</label>`).join('')}
     ${field('Block a date (optional)|حجب تاريخ (اختياري)', 'block', '', 'date', `min="${day()}"`)}
+    <label class="check"><input type="checkbox" name="offDay">${t('Block the entire date|إجازة طوال هذا التاريخ')}</label>
     <div class="actions">${field('From|من', 'from', '00:00', 'time')}${field('To|إلى', 'to', '23:59', 'time')}</div>${submit()}</form>`,
   )
   forms.schedule = (v) => {
     const hours = days.map((_, i) =>
       v['open' + i] ? [minutes(v['start' + i]), minutes(v['end' + i])] : null,
     )
-    if (hours.some((h) => h && h[0] >= h[1]) || (v.block && v.from >= v.to))
+    if (
+      hours.some((h) => h && h[0] === h[1]) ||
+      (v.block && !v.offDay && v.from >= v.to) ||
+      (v.breakDay && v.pauseFrom === v.pauseTo)
+    )
       return error('End must follow start.|يجب أن تكون النهاية بعد البداية.')
     const updated = structuredClone(p)
     updated.hours = hours
+    updated.interval = +v.interval || null
+    updated.breaks = (p.breaks || []).filter((_, i) => v['pause' + i])
+    if (v.breakDay)
+      updated.breaks.push({
+        weekday: v.breakDay === 'daily' ? null : +v.breakDay,
+        start: minutes(v.pauseFrom),
+        end: minutes(v.pauseTo),
+      })
     updated.blocks = p.blocks.filter((_, i) => v['keep' + i])
-    if (v.block) updated.blocks.push({ date: v.block, start: minutes(v.from), end: minutes(v.to) })
+    if (v.block)
+      updated.blocks.push({
+        date: v.block,
+        start: v.offDay ? 0 : minutes(v.from),
+        end: v.offDay ? 1440 : minutes(v.to),
+      })
     if (!hosted) Object.assign(p, updated)
     commit(undefined, { op: 'entity', table: 'barbers', id, r: updated })
   }

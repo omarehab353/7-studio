@@ -26,8 +26,10 @@ async function transaction(work) {
       const { rows } = await c.query('select payload from studio.repository where id=1 for update')
       if (!rows.length) throw Error('Missing repository')
       const data = rows[0].payload
+      const before = JSON.stringify(data)
       const result = work(data)
-      await c.query('update studio.repository set payload=$1 where id=1', [JSON.stringify(data)])
+      const after = JSON.stringify(data)
+      if (before !== after) await c.query('update studio.repository set payload=$1 where id=1', [after])
       await c.query('COMMIT')
       return result
     } catch (e) {
@@ -48,9 +50,11 @@ async function transaction(work) {
   }
   sqlite.exec('BEGIN IMMEDIATE')
   try {
-    const data = JSON.parse(sqlite.prepare('SELECT payload FROM repository WHERE id=1').get().payload)
+    const before = sqlite.prepare('SELECT payload FROM repository WHERE id=1').get().payload
+    const data = JSON.parse(before)
     const result = work(data)
-    sqlite.prepare('UPDATE repository SET payload=? WHERE id=1').run(JSON.stringify(data))
+    const after = JSON.stringify(data)
+    if (before !== after) sqlite.prepare('UPDATE repository SET payload=? WHERE id=1').run(after)
     sqlite.exec('COMMIT')
     return result
   } catch (e) {
