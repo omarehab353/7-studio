@@ -1,3 +1,4 @@
+const fields = require('./fields.cjs')
 const { pbkdf2, randomBytes, timingSafeEqual, createHmac } = require('node:crypto')
 const { promisify } = require('node:util')
 const { transaction } = require('./store.cjs')
@@ -24,20 +25,20 @@ function adminView(d) {
       email,
       phone,
       role,
-      rewards,
+      rewards: fields.rewards(rewards),
       createdAt,
       suspended,
     })),
-    shops: d.shops,
-    branches: d.branches,
-    services: d.services,
-    barbers: d.barbers,
-    bookings: d.bookings,
-    notes: d.adminNotes || [],
-    reviews: d.reviews || [],
-    subscriptions: d.subscriptions || [],
-    settings: d.settings || {},
-    audit: d.audit || [],
+    shops: d.shops.map((s) => fields.shop(s, true)),
+    branches: fields.rows(d.branches, fields.branch),
+    services: fields.rows(d.services, fields.service),
+    barbers: d.barbers.map(fields.barber),
+    bookings: d.bookings.map(fields.booking),
+    notes: fields.rows(d.adminNotes, 'at id table note action'),
+    reviews: fields.rows(d.reviews, fields.review + ' id booking user hidden flagged'),
+    subscriptions: fields.rows(d.subscriptions, 'shop plan start end status at'),
+    settings: fields.pick(d.settings || {}, 'announcement bookingsClosed customersClosed shopsClosed'),
+    audit: fields.rows(d.audit, 'at action target result context'),
     health: {
       database: true,
       cloud: process.env.STUDIO_STORAGE === 'cloud',

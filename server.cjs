@@ -46,7 +46,10 @@ app.post('/api/maps/resolve', async (req, res) => {
     const hash = digest(client.value)
     const allowed = await require('./database/store.cjs').transaction((d) => {
       const session = d.sessions.find((s) => s.hash === hash && s.until > Date.now())
-      if (!session || !d.users.some((u) => u.id === session.user && u.role === 'business_owner'))
+      if (
+        !session ||
+        !d.users.some((u) => u.id === session.user && !u.suspended && u.role === 'business_owner')
+      )
         return 'owner'
       if (!limit(d, 'map:' + session.user, 10, 60000) || !limit(d, 'maps', 100, 86400000)) return 'quota'
       return 'ok'

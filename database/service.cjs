@@ -1,3 +1,4 @@
+const fields = require('./fields.cjs')
 const { randomUUID: uid, randomBytes, createHash, pbkdf2, timingSafeEqual } = require('node:crypto')
 const { promisify } = require('node:util')
 const { transaction, media } = require('./store.cjs')
@@ -21,22 +22,27 @@ const interval = (h) =>
   Array.isArray(h) && h.length === 2 && number(h[0], 0, 1439) && number(h[1], h[0] + 1, 1440)
 const by = (rows, id) => rows.find((x) => x.id === id)
 function view(d, u) {
-  const settings = d.settings || {}
+  const settings = fields.pick(d.settings || {}, 'announcement bookingsClosed')
   const own = (s) => u?.role === 'business_owner' && s?.owner === u.id
-  const bookings = d.bookings.filter((b) => u && (b.user === u.id || own(by(d.shops, b.shop))))
+  const bookings = d.bookings.filter(
+    (b) => u && ((u.role === 'customer' && b.user === u.id) || own(by(d.shops, b.shop))),
+  )
   const users = d.users
     .filter((p) => p === u || bookings.some((b) => b.user === p.id))
     .map((p) => {
-      if (p !== u) return { id: p.id, name: p.name, image: p.image, email: p.email, phone: p.phone }
-      const { verifier, googleSub, ...safe } = p
-      return { ...safe, googleLinked: Boolean(googleSub) }
+      if (p !== u) return fields.pick(p, 'id name image email phone')
+      return {
+        ...fields.pick(p, 'id name role email phone businessName image'),
+        favorites: fields.ids(p.favorites),
+        rewards: fields.rewards(p.rewards),
+        googleLinked: Boolean(p.googleSub),
+      }
     })
   const visible = (table, key) =>
     d[table].filter((x) => !x.removed || bookings.some((b) => b[key] === x.id))
-  const shops = visible('shops', 'shop').map(({ owner, ...s }) => ({
-    ...s,
-    suspended: Boolean(s.suspended || by(d.users, owner)?.suspended),
-    ...(owner === u?.id ? { owner } : {}),
+  const shops = visible('shops', 'shop').map((s) => ({
+    ...fields.shop(s, own(s)),
+    suspended: Boolean(s.suspended || by(d.users, s.owner)?.suspended),
   }))
   for (const shop of shops) {
     const reviews = (d.reviews || []).filter((x) => x.shop === shop.id && !x.hidden)
@@ -46,9 +52,10 @@ function view(d, u) {
     }
   }
   const barbers = visible('barbers', 'barber').map((p) => {
-    if (own(by(d.shops, by(d.branches, p.branch).shop))) return p
+    const safe = fields.barber(p)
+    if (own(by(d.shops, by(d.branches, p.branch)?.shop))) return safe
     const blocks = [
-      ...p.blocks,
+      ...safe.blocks,
       ...d.bookings
         .filter(
           (b) =>
@@ -59,29 +66,25 @@ function view(d, u) {
         )
         .map((b) => ({ date: b.date, start: b.time, end: b.time + b.duration })),
     ]
-    return { ...p, blocks }
+    return { ...safe, blocks }
   })
   return {
     settings,
     reviews: (d.reviews || [])
-      .filter((x) => !x.hidden || x.user === u?.id)
-      .map(({ shop, branch, rating, text, createdAt, user, booking, hidden }) => ({
-        shop,
-        branch,
-        rating,
-        text,
-        createdAt,
-        ...(user === u?.id ? { booking, hidden } : {}),
+      .filter((x) => !x.hidden || (u && x.user === u.id))
+      .map((x) => ({
+        ...fields.pick(x, fields.review),
+        ...(u && x.user === u.id ? fields.pick(x, 'booking hidden') : {}),
       })),
     shops,
     users,
     barbers,
-    bookings,
-    branches: visible('branches', 'branch'),
-    services: visible('services', 'service'),
+    bookings: bookings.map(fields.booking),
+    branches: fields.rows(visible('branches', 'branch'), fields.branch),
+    services: fields.rows(visible('services', 'service'), fields.service),
   }
 }
-function entity(d, u, { table, id, r }) {
+function entityScope(d, u, { table, id, r }) {
   check(
     u.role === 'business_owner' && ['shops', 'branches', 'services', 'barbers'].includes(table),
     'denied',
@@ -96,6 +99,10 @@ function entity(d, u, { table, id, r }) {
   if (old || table !== 'shops') check(shop && shop.owner === u.id && !shop.removed, 'denied')
   if (!old && table === 'shops') check(!d.settings?.shopsClosed, 'closed')
   check(!shop?.suspended && !branch?.suspended && !old?.suspended, 'closed')
+  return { list, old, item, branch, shop }
+}
+function entity(d, u, { table, id, r }) {
+  const { list, old, item, branch, shop } = entityScope(d, u, { table, id, r })
   if (r.removed) {
     const ref = { shops: 'shop', branches: 'branch', services: 'service', barbers: 'barber' }[table]
     check(old && !d.bookings.some((b) => !b.status && b[ref] === id))
@@ -265,8 +272,9 @@ function profile(d, u, r) {
 }
 function authorize(d, hash) {
   d.sessions = d.sessions.filter((s) => s.until > Date.now())
-  const u = by(d.users, d.sessions.find((s) => s.hash === hash)?.user)
-  check(u && !u.suspended, 'denied')
+  const session = d.sessions.find((s) => s.hash === hash)
+  const u = session && by(d.users, session.user)
+  check(u && !u.suspended && ['customer', 'business_owner'].includes(u.role), 'denied')
   return u
 }
 async function picture(image) {
@@ -331,7 +339,13 @@ module.exports = async (req, res) => {
     }
     if (image) {
       check(['entity', 'profile'].includes(op))
-      await transaction((d) => authorize(d, hash))
+      await transaction((d) => {
+        const actor = authorize(d, hash)
+        if (op === 'entity') {
+          check(['shops', 'barbers'].includes(req.body.table), 'denied')
+          entityScope(d, actor, req.body)
+        }
+      })
       const bytes = await picture(image)
       staged = uid()
       await media('put', staged, bytes)
@@ -401,7 +415,7 @@ module.exports = async (req, res) => {
           d.sessions = d.sessions.filter((s) => s.until > Date.now())
           const session = d.sessions.find((s) => s.hash === hash)
           const person = session && by(d.users, session.user)
-          if (person && !person.suspended) {
+          if (person && !person.suspended && ['customer', 'business_owner'].includes(person.role)) {
             u = person
             if (session.until < Date.now() + lifetime - 86400000) {
               session.until = Date.now() + lifetime

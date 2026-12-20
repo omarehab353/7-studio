@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "start": "node server.cjs",
-    "test": "node tests/storage.cjs && node tests/identity.cjs && node tests/control.cjs && node tests/browser.cjs && node tests/location.cjs && node tests/access.cjs && node tests/sharing.cjs && node tests/server.cjs && node tests/server.cjs --google-fixture && node tests/public-routes.cjs"
+    "test": "node tests/storage.cjs && node tests/responses.cjs && node tests/identity.cjs && node tests/control.cjs && node tests/browser.cjs && node tests/location.cjs && node tests/access.cjs && node tests/sharing.cjs && node tests/server.cjs && node tests/server.cjs --google-fixture && node tests/public-routes.cjs"
   },
   "devDependencies": {
     "playwright": "1.66.1",
