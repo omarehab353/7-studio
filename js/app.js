@@ -90,18 +90,17 @@ function render(scroll = true) {
     customer: () => customerPage(key),
     owner: () => ownerPage(key),
   }
+  const mode = $('meta[name="studio-api"]')?.content
+  const environment = !hosted
+    ? 'Local demo · Changes stay in this browser. Use test data only.|تجربة محلية · التغييرات محفوظة في هذا المتصفح فقط. استخدم بيانات تجريبية فقط.'
+    : mode === 'sqlite'
+      ? 'Local development · SQLite and photos on this computer only.|تطوير محلي · قاعدة البيانات والصور على هذا الجهاز فقط.'
+      : ''
   $('main').innerHTML =
-    (!hosted && $('meta[name="studio-api"]')
-      ? '<div class="wrap panel">' +
-        t(
-          'Local archive · Changes stay in this browser.|أرشيف محلي · يتم حفظ التغييرات في هذا المتصفح فقط.',
-        ) +
-        ' <a href="/">' +
-        t('Live site|الموقع الرئيسي') +
-        '</a></div>'
-      : '') + (views[page] || home)()
+    (environment ? '<div class="wrap storage-note">' + t(environment) + '</div>' : '') +
+    (views[page] || home)()
   $('footer').innerHTML =
-    `<div class="wrap row">${brand()}${$('meta[name="studio-api"]') ? (hosted ? '<a href="/?local">' + t('Local archive & demo|الأرشيف المحلي والتجربة') + '</a>' : '<a href="/">' + t('Return to live site|العودة للموقع') + '</a>') : ''}<small>© ${new Date().getFullYear()} 7 STUDIO</small></div>`
+    `<div class="wrap row">${brand()}${$('meta[name="studio-api"]') ? (hosted ? '<a href="/?local">' + t('Local archive & demo|الأرشيف المحلي والتجربة') + '</a>' : '<a href="/">' + t('Return to server|العودة للخادم') + '</a>') : ''}<small>© ${new Date().getFullYear()} 7 STUDIO</small></div>`
   const tab = $('aside nav .active')
   if (tab && tab.parentElement.scrollWidth > tab.parentElement.clientWidth)
     tab.scrollIntoView({ block: 'nearest', inline: 'center' })

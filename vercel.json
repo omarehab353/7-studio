@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "buildCommand": "node scripts/vercel-static.cjs",
+  "buildCommand": "node scripts/check-storage.cjs && node scripts/vercel-static.cjs",
   "outputDirectory": "dist",
   "rewrites": [
     { "source": "/shop/:slug", "destination": "/index.html" },

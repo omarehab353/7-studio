@@ -1974,3 +1974,4 @@ body .portrait img.ready{display:block}
 .password-help meter,.password-help [role=alert]{grid-column:1/-1;width:100%;accent-color:#3478f6}
 .password-help .met{color:#146045}
 .password-help strong{grid-column:2;grid-row:1;text-align:end}
+.storage-note { padding-block: 10px; text-align: center; font-size: 0.875rem; color: #294572; background: #eef4ff; overflow-wrap: anywhere; }

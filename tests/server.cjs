@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const { chromium } = require('playwright')
-for (const name of ['DATABASE_URL', 'BLOB_READ_WRITE_TOKEN', 'VERCEL', 'STUDIO_LOCAL_ONLY'])
+for (const name of ['DATABASE_URL', 'BLOB_READ_WRITE_TOKEN', 'VERCEL', 'STUDIO_STORAGE', 'STUDIO_LOCAL_ONLY'])
   delete process.env[name]
 process.env.STUDIO_DIRECTORY = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'studio-test-'))
 const app = require('../server.cjs')

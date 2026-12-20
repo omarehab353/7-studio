@@ -1,7 +1,12 @@
 const express = require('express')
 const parseMapLink = require('./js/maps.js')
 const app = express()
-app.post('/api/studio', express.json({ limit: '4mb' }), require('./database/service.cjs'))
+const mode = require('./database/config.cjs').storageMode(process.env)
+if (mode === 'demo') {
+  app.post('/api/studio', (_, res) => res.status(503).json({ code: 'storage_unconfigured' }))
+} else {
+  app.post('/api/studio', express.json({ limit: '4mb' }), require('./database/service.cjs'))
+}
 app.use(express.json({ limit: '8kb' }))
 app.post('/api/maps/resolve', async (req, res) => {
   const fail = (code) => res.status(422).json({ code })
@@ -60,11 +65,11 @@ const html = require('node:fs')
   .replace(
     '<head>',
     '<head><base href="/"><meta name="studio-server" content="express">' +
-      (process.env.STUDIO_LOCAL_ONLY ? '' : '<meta name="studio-api" content="enabled">'),
+      (mode === 'demo' ? '' : '<meta name="studio-api" content="' + mode + '">'),
   )
 app.get(['/', '/index.html', '/shop/:slug', '/shop/:slug/:branch'], (_, res) => res.send(html))
 module.exports = app
 if (require.main === module)
   app.listen(process.env.PORT || 3000, '127.0.0.1', () =>
-    console.log('7 STUDIO on http://127.0.0.1:' + (process.env.PORT || 3000)),
+    console.log('7 STUDIO (' + mode + ') on http://127.0.0.1:' + (process.env.PORT || 3000)),
   )

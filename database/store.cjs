@@ -1,7 +1,8 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const root = process.env.STUDIO_DIRECTORY || path.join(__dirname, '../.studio')
-const postgres = process.env.DATABASE_URL
+const mode = require('./config.cjs').storageMode(process.env)
+const postgres = mode === 'cloud' && process.env.DATABASE_URL
 const empty = () => ({
   users: [],
   shops: [],
@@ -33,7 +34,7 @@ async function transaction(work) {
       c.release()
     }
   }
-  if (process.env.VERCEL) throw Error('Missing DATABASE_URL')
+  if (mode !== 'sqlite') throw Error('Storage disabled')
   if (!sqlite) {
     fs.mkdirSync(root, { recursive: true, mode: 0o700 })
     sqlite = new (require('node:sqlite').DatabaseSync)(path.join(root, 'studio.sqlite'))
@@ -57,19 +58,21 @@ async function transaction(work) {
 async function media(method, key, bytes) {
   if (!/^[a-f0-9-]{36}$/.test(key)) throw Error('Invalid image')
   const name = 'pictures/' + key + '.webp'
-  if (process.env.BLOB_READ_WRITE_TOKEN) {
+  if (mode === 'cloud') {
     const blob = require('@vercel/blob')
+    const token = process.env.BLOB_READ_WRITE_TOKEN
     if (method === 'put')
       return blob.put(name, bytes, {
+        token,
         access: 'private',
         contentType: 'image/webp',
         addRandomSuffix: false,
       })
-    if (method === 'delete') return blob.del(name)
-    const item = await blob.get(name, { access: 'private' })
+    if (method === 'delete') return blob.del(name, { token })
+    const item = await blob.get(name, { access: 'private', token })
     return Buffer.from(await new Response(item.stream).arrayBuffer())
   }
-  if (process.env.VERCEL) throw Error('Missing private blob store')
+  if (mode !== 'sqlite') throw Error('Storage disabled')
   const file = path.join(root, name)
   if (method === 'put') {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
