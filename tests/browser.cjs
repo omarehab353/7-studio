@@ -1,12 +1,13 @@
 ﻿const { chromium } = require('playwright')
 ;(async () => {
+  const { server, url: root } = await require('./demo.cjs')()
   const browser = await chromium.launch({ channel: 'msedge' })
   try {
     const p = await browser.newPage({ viewport: { width: 1440, height: 940 }, deviceScaleFactor: 0.75 })
     p.setDefaultTimeout(2500)
     const errors = []
     p.on('pageerror', (e) => errors.push(e.message))
-    await p.goto(require('url').pathToFileURL(require('path').resolve('index.html')).href)
+    await p.goto(root)
     const shot = async (name) => {
       await p.evaluate(() => document.fonts.ready)
       await p.screenshot({ path: 'samples/' + name + '.png' })
@@ -17,7 +18,7 @@
       await p.waitForTimeout(65)
     }
     const visit = async (hash) => {
-      await p.evaluate((hash) => (location.hash = hash), hash)
+      await p.evaluate((path) => go(path), hash)
       await p.waitForTimeout(55)
     }
     const assert = require('node:assert')
@@ -61,7 +62,7 @@
     await p.fill('input[name=slotDate]', tomorrow)
     await p.waitForTimeout(120)
     const slot = await p.locator('.slots a').first().innerText(),
-      url = p.url().split('#')[1]
+      url = await p.evaluate(() => currentView()[0])
     console.log(slot, url)
     await click('.slots a')
     const before = await p.evaluate(() => db.bookings.length)
@@ -134,7 +135,7 @@
         await p.fill('[name=email]', role + '@example.org')
         await p.fill('[name=password]', 'Validabc123!')
         await click('#auth .gold')
-        await p.waitForURL('**#' + role + '/overview')
+        await p.waitForURL(root + '/' + role)
       }
       await sign()
       await click('[data-do=logout]')
@@ -194,6 +195,7 @@
     assert.deepEqual(errors, [])
     console.log('done')
   } finally {
+    server.close()
     await browser.close()
   }
 })()

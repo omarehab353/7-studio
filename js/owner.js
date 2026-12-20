@@ -106,7 +106,7 @@ function ownerPage(key = 'overview') {
       Array.from(new Set(list.map((b) => b.user)))
         .map((id) => {
           const u = find('users', id)
-          return `<div class="panel row"><span>${avatar(u)}${label(u)}<small>${esc(u.email)} · ${esc(u.phone)}</small></span>${money(revenue(list.filter((b) => b.user === id)))}</div>`
+          return `<div class="panel row"><span>${avatar(u)}${label(u)}<small>${esc(u.email)}</small>${customerContact(u)}</span>${money(revenue(list.filter((b) => b.user === id)))}</div>`
         })
         .join('') || empty()
   } else if (key === 'settings') {
@@ -157,14 +157,17 @@ actions.resetFilters = () => {
   for (const k in filters) filters[k] = ''
   render(false)
 }
-actions.status = (id) =>
+actions.status = (id) => {
+  const booking = find('bookings', id)
+  if (!owner() || !booking) return
   modal(
     t('Update booking|تحديث الحجز'),
-    `<div class="stack">${statuses
+    `<div class="stack">${details(booking)}${appointmentCustomer(booking)}${statuses
       .slice(1)
       .map((s, i) => btn('setStatus ' + id + ' ' + (i + 1), t(s)))
       .join('')}</div>`,
   )
+}
 actions.setStatus = (id, value) => {
   const b = find('bookings', id)
   if (!owner() || !b || !owned().some((shop) => shop.id === b.shop)) return

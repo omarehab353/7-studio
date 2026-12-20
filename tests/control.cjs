@@ -171,7 +171,7 @@ async function run() {
     const next = await browser.newPage({ viewport: { width: 375, height: 820 } })
     next.on('pageerror', (e) => errors.push(e.message))
     next.setDefaultTimeout(5000)
-    await next.goto(root + '/#book/s/b/v/p/2099-02-02')
+    await next.goto(root + '/book/s/b/v/p/2099-02-02')
     await next.waitForSelector('.date-strip')
     assert(await next.isDisabled('[data-date="2099-02-02"]'))
     assert.match(await next.innerText('main'), /No appointments available/)

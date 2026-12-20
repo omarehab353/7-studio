@@ -1,7 +1,7 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const url = require('node:url').pathToFileURL(require('node:path').resolve('index.html')).href
 ;(async () => {
+  const { server, url } = await require('./demo.cjs')()
   const browser = await chromium.launch({ channel: 'msedge' })
   try {
     for (const ar of [false, true]) {
@@ -14,18 +14,19 @@ const url = require('node:url').pathToFileURL(require('node:path').resolve('inde
         await p.waitForTimeout(80)
       }
       const visit = async (path) => {
-        await p.evaluate((path) => (location.hash = path), path)
+        await p.evaluate((path) => go(path), path)
         await p.waitForTimeout(90)
       }
       const count = (s) => p.locator(s).count()
       await p.goto(url)
       if (ar) await click('.lang')
       assert.equal(await p.evaluate(() => currentRole()), 'guest')
-      assert.equal(await count('a[href^="#owner/"],a[href^="#customer/"]'), 0)
+      assert.equal(await count('a[href^="/owner/"],a[href^="/customer/"]'), 0)
       for (const path of ['owner/settings', 'customer/history']) {
         await visit(path)
-        assert.equal(await p.evaluate(() => location.hash), '#home')
+        assert.equal(await p.evaluate(() => location.pathname), '/login')
       }
+      await visit('home')
       for (const role of ['customer', 'business_owner']) {
         const business = role === 'business_owner',
           prefix = business ? 'owner' : 'customer',
@@ -54,14 +55,14 @@ const url = require('node:url').pathToFileURL(require('node:path').resolve('inde
         await click('#auth .gold')
         await p.waitForSelector('.dashboard')
         assert.equal(await p.evaluate(() => currentRole()), role)
-        assert.equal(await count('a[href^="#' + other + '/"]'), 0)
+        assert.equal(await count('a[href^="/' + other + '/"]'), 0)
         const denied = await p.evaluate(
           (business) => (business ? customerTabs : ownerTabs).map((tab) => tab[0]),
           business,
         )
         for (const page of denied) {
           await visit(other + '/' + page)
-          assert.equal(await p.evaluate(() => location.hash), '#' + prefix + '/overview')
+          assert.equal(await p.evaluate(() => location.pathname), '/' + prefix)
         }
         assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
         await click('[data-do=logout]')
@@ -87,11 +88,11 @@ const url = require('node:url').pathToFileURL(require('node:path').resolve('inde
         await click('[data-do=choose]')
         await click(choose)
         assert.equal(await count('#auth input'), 2)
-        await click('a[href="#forgot/' + prefix + '"]')
-        await click('main a[href="#login/' + prefix + '"]')
-        await click('#auth a[href="#register/' + prefix + '"]')
+        await click('a[href="/forgot-password/' + prefix + '"]')
+        await click('main a[href="/login/' + prefix + '"]')
+        await click('#auth a[href="/register/' + prefix + '"]')
         assert.equal(await count('[name=businessName]'), Number(business))
-        await click('#auth a[href="#login/' + prefix + '"]')
+        await click('#auth a[href="/login/' + prefix + '"]')
         await p.fill('[name=email]', role + '@example.net')
         await p.fill('[name=password]', 'Validabc123!')
         await click('#auth .gold')
@@ -139,6 +140,7 @@ const url = require('node:url').pathToFileURL(require('node:path').resolve('inde
       await p.close()
     }
   } finally {
+    server.close()
     await browser.close()
   }
 })()

@@ -2,7 +2,7 @@ function publicUrl(shop, branch) {
   const path = 'shop/' + encodeURIComponent(shop.slug) + (branch ? '/' + branch.id : '')
   return $('meta[name="studio-server"]')
     ? location.origin + '/' + path + (!hosted && $('meta[name="studio-api"]') ? '?local' : '')
-    : location.href.split('#')[0] + '#' + path
+    : new URL(routeUrl(path), location.href).href
 }
 function sharePage() {
   return (

@@ -8,6 +8,7 @@ samples/
 .env.*
 *.env
 *.env.*
+!.env.example
 .npmrc
 .netrc
 *.pem

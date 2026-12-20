@@ -1,6 +1,15 @@
 const express = require('express')
 const parseMapLink = require('./js/maps.js')
 const app = express()
+app.disable('x-powered-by')
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'X-Frame-Options': 'DENY',
+  })
+  next()
+})
 const mode = require('./database/config.cjs').storageMode(process.env)
 if (mode === 'demo') {
   app.post('/api/studio', (_, res) => res.status(503).json({ code: 'storage_unconfigured' }))
@@ -113,8 +122,40 @@ const html = require('node:fs')
     '<head><base href="/"><meta name="studio-server" content="express">' +
       (mode === 'demo' ? '' : '<meta name="studio-api" content="' + mode + '">'),
   )
-app.get(['/', '/index.html', '/shop/:slug', '/shop/:slug/:branch'], (_, res) => res.send(html))
+const { dashboardView } = require('./js/routes.js')
+app.get(/^\/(?:owner|customer)(?:\/.*)?$|^\/api\/dashboard$/, async (req, res) => {
+  res.set({ 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' })
+  const path = (req.path === '/api/dashboard' ? '/' + req.query.target : req.path).replace(/\/$/, '')
+  if (!dashboardView(path)) return res.sendStatus(404)
+  if (mode === 'demo' && !process.env.VERCEL) return res.send(html)
+  const { value } = require('./database/session.cjs').browserSession(req, true)
+  try {
+    const hash = require('./database/identity.cjs').digest(value)
+    const role =
+      value &&
+      (await require('./database/store.cjs').transaction((d) => {
+        const session = d.sessions.find((s) => s.hash === hash && s.until > Date.now())
+        return session && d.users.find((u) => u.id === session.user && !u.suspended)?.role
+      }))
+    if (!role) return res.redirect(302, '/login?next=' + encodeURIComponent(path))
+    const own = role === 'business_owner' ? '/owner' : role === 'customer' ? '/customer' : null
+    if (!own) return res.sendStatus(403)
+    if (path.split('/')[1] !== own.slice(1)) return res.redirect(302, own)
+    return res.send(html.replace('index,follow', 'noindex,nofollow'))
+  } catch {
+    return res.sendStatus(503)
+  }
+})
+app.get(
+  /^\/(?:index\.html|explore|(?:shop|services|book|login|register|forgot-password|reset-password)(?:\/.*)?)?$/,
+  (_, res) => res.send(html),
+)
 module.exports = app
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err)
+  const status = err.status === 413 ? 413 : err.status === 400 ? 400 : 500
+  res.status(status).json({ code: status === 500 ? 'server' : 'invalid' })
+})
 if (require.main === module)
   app.listen(process.env.PORT || 3000, '127.0.0.1', () =>
     console.log('7 STUDIO (' + mode + ') on http://127.0.0.1:' + (process.env.PORT || 3000)),

@@ -43,6 +43,14 @@ async function run() {
     }
     const account = await post('register', user)
     assert(account.token)
+    assert.equal((await post('register', user)).code, 'email')
+    assert.equal((await post('register', { ...user, email: 'invalid' })).code, 'invalid')
+    assert.equal((await post('login', { ...user, email: 'unknown@example.invalid' })).code, 'login')
+    assert.equal((await post('login', { ...user, role: 'business_owner' })).code, 'role')
+    assert.equal(
+      (await post('register', { ...user, phone: '', email: 'other@example.invalid' })).code,
+      'invalid',
+    )
     const request = { email: user.email, role: user.role }
     assert.deepEqual(await post('forgot', { ...request, email: 'unknown@example.org' }), { ok: true })
     assert.deepEqual(await post('forgot', request), { ok: true })
@@ -79,6 +87,33 @@ async function run() {
     assert.equal((await post('google', { credential: 'fixture', ...request })).code, 'google')
     assert.equal((await google('google', { role: 'business_owner' })).code, 'role')
     assert.equal((await google('google', request)).user, account.user)
+    async function restartGoogle(role, path) {
+      const { chromium } = require('playwright')
+      const dir = require('fs').mkdtempSync(
+        require('path').join(process.env.STUDIO_DIRECTORY, 'browser-'),
+      )
+      const launch = () => chromium.launchPersistentContext(dir, { channel: 'msedge', headless: true })
+      let ctx = await launch()
+      try {
+        nonce = (await post('googleNonce')).nonce
+        const result = await ctx.request.post(url, {
+          headers: { 'X-Studio-Client': 'web' },
+          data: { op: 'google', r: { credential: 'fixture', role } },
+        })
+        assert(result.ok())
+        await ctx.close()
+        ctx = await launch()
+        const page = await ctx.newPage()
+        await page.goto(new URL(path, url).href)
+        await page.waitForSelector('.dashboard', { timeout: 10000 })
+        assert.equal(new URL(page.url()).pathname, path)
+        await page.click('[data-do=logout]')
+        await page.waitForSelector('header .login')
+      } finally {
+        await ctx.close()
+      }
+    }
+    await restartGoogle('customer', '/customer/profile')
     assert(!JSON.stringify(linked).includes('googleSub'))
     assert(!JSON.stringify(linked).includes('verifier'))
     OAuth2Client.prototype.verifyIdToken = async () => ({
@@ -98,6 +133,7 @@ async function run() {
     })
     assert(owner.token)
     assert.equal((await google('google', { role: 'business_owner' })).user, owner.user)
+    await restartGoogle('business_owner', '/owner/settings')
     assert.equal(
       (await post('login', { email: 'owner@example.org', role: 'business_owner', password })).code,
       'login',

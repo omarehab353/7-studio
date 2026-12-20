@@ -48,15 +48,15 @@ function guard(parts, params) {
   const [page, key] = parts
   const section = page === 'owner' ? ownerTabs : page === 'customer' ? customerTabs : null
   if (section) {
+    if (!session()) {
+      const path = cleanPath(parts.join('/'))
+      return 'login?next=' + encodeURIComponent(path)
+    }
     if (page === 'owner' ? !owner() : !customer()) return landing()
     if (!section.some((tab) => tab[0] === key) || parts.length !== 2) return landing()
   } else if (['login', 'register', 'forgot', 'reset'].includes(page)) {
     if (session()) return landing()
-    if (
-      (['forgot', 'reset'].includes(page) && !key) ||
-      parts.length > 2 ||
-      (key && !['customer', 'owner'].includes(key))
-    )
+    if ((page === 'reset' && !key) || parts.length > 2 || (key && !['customer', 'owner'].includes(key)))
       return page === 'register' ? 'register' : 'login'
   } else if (page === 'book') {
     if (owner() || (params.has('edit') && !customer())) return landing()
@@ -95,15 +95,15 @@ async function refreshBooking() {
 window.addEventListener('focus', refreshBooking)
 function render(scroll = true) {
   actions.close()
-  const [path, params] = (
-    location.hash.slice(1) ||
-    location.pathname.match(/^\/(shop\/.*)/)?.[1] ||
-    ''
-  ).split('?')
+  migrateBookmark()
+  const [path, params] = currentView()
+  if (path === 'login' && dashboardView(params.get('next') || '')) {
+    sessionStorage.setItem('studio-next', params.get('next'))
+  } else if (!/^(login|register|forgot)(\/|$)/.test(path)) sessionStorage.removeItem('studio-next')
   route = (path || 'home').split('/')
   const redirect = guard(route, new URLSearchParams(params))
   if (redirect) {
-    history.replaceState(null, '', '#' + redirect)
+    history.replaceState(null, '', routeUrl(redirect))
     return render()
   }
   const [page, key] = route
@@ -122,7 +122,7 @@ function render(scroll = true) {
     book: () => booking(route, new URLSearchParams(params)),
     register: () => auth(true, key),
     login: () => auth(false, key),
-    forgot: () => forgotPassword(key),
+    forgot: () => (key ? forgotPassword(key) : recoveryRoles()),
     reset: () => resetPage(key, new URLSearchParams(params)),
     customer: () => customerPage(key),
     owner: () => ownerPage(key),
@@ -142,11 +142,15 @@ function render(scroll = true) {
   $('footer').innerHTML =
     `<div class="wrap row" style="flex-wrap:wrap">${brand()}<a href="/privacy.html${ar ? '#ar' : ''}">${t('Privacy|الخصوصية')}</a><small>© ${new Date().getFullYear()} 7 STUDIO</small></div>`
   $('.date-strip [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' })
+  googleSize?.disconnect()
   if ($('#googleButton')) initGoogle()
   const tab = $('aside nav .active')
   if (tab && tab.parentElement.scrollWidth > tab.parentElement.clientWidth)
     tab.scrollIntoView({ block: 'nearest', inline: 'center' })
   document.title = ($('h1')?.innerText.replace('\n', ' ') || page) + ' · 7 STUDIO'
+  const indexable = ['home', 'explore', 'shop'].includes(page) && !localArchive
+  $('meta[name="robots"]').content = indexable ? 'index,follow' : 'noindex,nofollow'
+  $('link[rel="canonical"]').href = location.pathname
   if (scroll) {
     window.scrollTo(0, 0)
     $('main').focus({ preventScroll: true })
@@ -157,49 +161,27 @@ document.addEventListener('click', async (e) => {
   if (b) {
     const [key, ...args] = b.dataset.do.split(' ')
     if (key === 'favorite') args.push(b)
-    if (!guard(route, new URLSearchParams(location.hash.split('?')[1]))) actions[key]?.(...args)
+    if (!guard(route, currentView()[1])) actions[key]?.(...args)
   }
-  const a = e.target.closest('a')
+  const a = e.target.closest('a[data-route]')
+  if (!a || a.origin !== location.origin || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+  e.preventDefault()
   if (
-    a?.getAttribute('href')?.startsWith('#') &&
-    location.protocol !== 'file:' &&
-    !e.ctrlKey &&
-    !e.metaKey &&
-    !e.shiftKey
+    hosted &&
+    (dashboardView(a.pathname) ||
+      (a.pathname.startsWith('/book/') && !a.hasAttribute('data-date') && !a.closest('.slots')))
   ) {
-    e.preventDefault()
-    if (
-      hosted &&
-      ((/^#book\//.test(a.hash) && !a.hasAttribute('data-date') && !a.closest('.slots')) ||
-        /^#(?:owner|customer)\/(?:calendar|overview|reports|customers|upcoming|history|loyalty)$/.test(
-          a.hash,
-        ))
-    ) {
-      if (saving) return
-      const start = location.href
-      $('main').setAttribute('aria-busy', 'true')
-      const loaded = await syncStudio({ op: 'load' })
-      $('main').removeAttribute('aria-busy')
-      if (!loaded || start !== location.href) return
-    }
-    history.pushState(null, '', '/' + location.search + a.hash)
-    render()
-    return
+    if (saving) return
+    const start = location.href
+    $('main').inert = true
+    $('main').setAttribute('aria-busy', 'true')
+    const loaded = await syncStudio({ op: 'load' })
+    $('main').inert = false
+    $('main').removeAttribute('aria-busy')
+    if (!loaded || start !== location.href) return
   }
-  if (
-    a?.origin === location.origin &&
-    a.pathname.startsWith('/shop/') &&
-    !e.ctrlKey &&
-    !e.metaKey &&
-    !e.shiftKey &&
-    !a.hash
-  ) {
-    e.preventDefault()
-    history.pushState(null, '', a.href)
-    render()
-    return
-  }
-  if (e.target.closest('a')) $('header nav').classList.remove('open')
+  history.pushState(null, '', a.href)
+  render()
 })
 document.addEventListener('change', (e) => changes[e.target.name]?.(e.target))
 document.addEventListener('submit', async (e) => {

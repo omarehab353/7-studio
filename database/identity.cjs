@@ -73,7 +73,7 @@ async function forgot(r) {
   })
   if (!send) return
   const role = r.role === 'customer' ? 'customer' : 'owner'
-  const url = origin.origin + '/#reset/' + role + '?token=' + token
+  const url = origin.origin + '/reset-password/' + role + '#token=' + token
   const user = process.env.GMAIL_USER
   const mail = require('nodemailer').createTransport({
     host: 'smtp.gmail.com',

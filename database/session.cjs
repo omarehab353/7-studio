@@ -1,6 +1,6 @@
 // Browser clients never receive the session secret in JSON.
 const lifetime = 365 * 86400000
-function browserSession(req) {
+function browserSession(req, navigation = false) {
   const secure = !!process.env.VERCEL || req.secure || process.env.NODE_ENV === 'production'
   const name = secure ? '__Host-studio-session' : 'studio-session'
   const site = req.get('sec-fetch-site')
@@ -8,7 +8,7 @@ function browserSession(req) {
   const allowed =
     (!site || site === 'same-origin') &&
     (!origin || origin === (secure ? 'https://' : 'http://') + req.get('host'))
-  const browser = req.get('x-studio-client') === 'web'
+  const browser = navigation || req.get('x-studio-client') === 'web'
   const cookie = req
     .get('cookie')
     ?.split(/;\s*/)

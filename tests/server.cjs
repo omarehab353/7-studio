@@ -7,6 +7,9 @@ const suffix = cloud ? '-' + require('crypto').randomUUID() : ''
 const emailFor = (role) => role + suffix + '@example.org'
 if (cloud) {
   assert(process.env.DATABASE_URL && process.env.BLOB_READ_WRITE_TOKEN)
+  // This test hosts Express on HTTP loopback with Preview's database and blob store.
+  delete process.env.VERCEL
+  process.env.NODE_ENV = 'test'
   process.env.STUDIO_STORAGE = 'cloud'
 } else {
   for (const name of [
@@ -18,6 +21,20 @@ if (cloud) {
   ])
     delete process.env[name]
   process.env.STUDIO_DIRECTORY = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'studio-test-'))
+}
+const providerFixture = process.argv.includes('--google-fixture')
+if (providerFixture) {
+  assert(!cloud && process.env.STUDIO_DIRECTORY)
+  process.env.GOOGLE_CLIENT_ID = 'isolated.invalid'
+  require('google-auth-library').OAuth2Client.prototype.verifyIdToken = async ({ idToken }) => ({
+    getPayload: () => ({
+      sub: 'test-profile',
+      name: 'customer',
+      email: emailFor('customer'),
+      email_verified: true,
+      nonce: idToken,
+    }),
+  })
 }
 const app = require('../server.cjs')
 const { migrateSlugs, renameSlug } = require('../js/rules.js')
@@ -46,8 +63,20 @@ async function run() {
   const errors = []
   const page = async () => {
     const p = await browser.newPage({ viewport: { width: 390, height: 840 } })
-    p.setDefaultTimeout(cloud ? 30000 : 4500)
+    if (providerFixture)
+      await p.route('https://accounts.google.com/gsi/client', (route) =>
+        route.fulfill({
+          contentType: 'text/javascript',
+          body: "window.google={accounts:{id:{initialize(config){this.testConfig=config},renderButton(box){const button=document.createElement('button');button.type='button';button.textContent='Isolated test';button.onclick=()=>this.testConfig.callback({credential:this.testConfig.nonce});box.append(button)}}}}",
+        }),
+      )
+    p.setDefaultTimeout(cloud ? 120000 : 6500)
     p.on('pageerror', (e) => errors.push(e.message))
+    if (cloud)
+      p.on('request', (r) => {
+        if (r.url().endsWith('/api/studio') && r.postDataJSON()?.op === 'profile')
+          console.log('Profile submission started')
+      })
     p.on('response', (r) => {
       if (r.status() >= 400) r.json().then((data) => console.log(data.code))
     })
@@ -69,8 +98,24 @@ async function run() {
     return resp.json()
   }
   const password = require('crypto').randomUUID() + '!Ax1'
-  async function sign(p, role, register = true) {
-    await p.goto(root + '/#' + (register ? 'register' : 'login') + '/' + role)
+  async function sign(p, role, register = true, pending = '') {
+    await p.goto(root + '/' + (register ? 'register' : 'login') + '/' + role)
+    if (providerFixture && role === 'customer') {
+      await p.reload()
+      await p.click('#googleButton button')
+      if (register) {
+        await p.click('dialog [data-do=close]')
+        assert.equal(await p.evaluate(() => currentRole()), 'guest')
+        await p.click('#googleButton button')
+        await p.fill('#googleProfile [name=name]', 'customer')
+        await p.fill('#googleProfile [name=phone]', '01001111222')
+        await p.click('#googleProfile .gold')
+        await p.waitForSelector('[data-do=confirm]')
+        assert.equal(p.url(), pending)
+      } else await p.waitForSelector('.dashboard')
+      return
+    }
+    if (pending) await p.reload()
     if (register) {
       await p.fill('[name=name]', role)
       await p.fill('[name=phone]', '01001111222')
@@ -82,6 +127,11 @@ async function run() {
     await p.fill('[name=email]', emailFor(role))
     await p.fill('[name=password]', password)
     await p.click('#auth .gold')
+    if (pending) {
+      await p.waitForSelector('[data-do=confirm]')
+      assert.equal(p.url(), pending)
+      return
+    }
     await p.waitForSelector('.dashboard')
     await p.reload()
     await p.waitForSelector('.dashboard')
@@ -95,13 +145,15 @@ async function run() {
       .png()
       .toBuffer()
     await p.setInputFiles('.photo-edit input', { name: 'upload.png', mimeType: 'image/png', buffer })
-    await p.waitForSelector('.photo-edit img.ready')
+    await p.waitForSelector('.photo-edit img.ready[src^="data:image/webp"]')
   }
   async function profile(p, role) {
     const go = () => p.click('aside a[href$="/' + (role === 'owner' ? 'settings' : 'profile') + '"]')
     let last
     for (const color of ['red', 'blue', null, 'green']) {
-      await go()
+      if (cloud) console.log('profile', role, color)
+      if (color === 'red') await go()
+      await p.waitForSelector('main:not([aria-busy]) #profile')
       if (color) await upload(p, color)
       else await p.click('[data-do=clearPhoto]')
       const wait = p.waitForResponse(
@@ -128,9 +180,16 @@ async function run() {
         (await api({ op: 'register', r: { role, email: 'abc@example.org', password: 'weak' } })).code,
         'weak',
       )
+    for (const path of ['/owner/reports', '/customer/rewards']) {
+      const denied = await fetch(root + path, { redirect: 'manual' })
+      assert.equal(denied.status, 302)
+      assert.equal(denied.headers.get('location'), '/login?next=' + encodeURIComponent(path))
+    }
     const o = await page()
     await sign(o, 'owner')
     await profile(o, 'owner')
+    const wrong = await o.request.get(root + '/customer/profile', { maxRedirects: 0 })
+    assert.equal(wrong.headers().location, '/owner')
     for (const table of ['shops', 'branches', 'services', 'barbers', 'shops']) {
       await o.click('aside a[href$="/' + table + '"]')
       await o.click('[data-do="edit ' + table + '"]')
@@ -188,21 +247,21 @@ async function run() {
     await visitor.waitForSelector('.stack img.ready')
     assert.equal(await visitor.innerText('h1'), 'Elite')
     const c = await page()
-    await sign(c, 'customer')
-    await profile(c, 'customer')
-    const token = c
-    assert.equal(
-      (await api({ op: 'entity', table: 'shops', id: shop.id, r: shop }, token)).code,
-      'denied',
-    )
-    assert.equal(
-      (await api({ op: 'profile', r: {}, image: 'data:image/png;base64,Zm9v' }, token)).code,
-      'image',
-    )
-    await c.click('header a[href="#home"]')
-    await c.locator('.card a').first().click()
+    await c.goto(old)
+    await c.waitForSelector('.banner')
     await c.click('.banner .gold')
     await c.waitForSelector('.banner', { state: 'detached' })
+    const token = c
+    const checkCustomer = async () => {
+      assert.equal(
+        (await api({ op: 'entity', table: 'shops', id: shop.id, r: shop }, token)).code,
+        'denied',
+      )
+      assert.equal(
+        (await api({ op: 'profile', r: {}, image: 'data:image/png;base64,Zm9v' }, token)).code,
+        'image',
+      )
+    }
     const firstChoice = await c.locator('.stack a.panel').first().getAttribute('href')
     await c.locator('.stack a.panel').first().click()
     await c.waitForFunction((previous) => {
@@ -211,10 +270,22 @@ async function run() {
     }, firstChoice)
     await c.locator('.stack a.panel').first().click()
     await c.fill('[name=slotDate]', await c.evaluate(() => day(4)))
-    await c.waitForFunction(() => location.hash.includes(day(4)))
+    await c.waitForFunction(() => location.pathname.includes(day(4)))
     await c.locator('.slots a').first().click()
+    const pending = c.url()
+    await c.click('[data-do=confirm]')
+    await c.waitForSelector('.role-card')
+    await sign(c, 'customer', true, pending)
+    await checkCustomer()
+    assert.equal(
+      (await c.request.get(root + '/owner/settings', { maxRedirects: 0 })).headers().location,
+      '/customer',
+    )
     await c.click('[data-do=confirm]')
     await c.waitForSelector('article .logo img.ready')
+    await c.reload()
+    await c.waitForSelector('article .logo img.ready')
+    assert.equal(await c.locator('article').count(), 1)
     assert.match(await c.innerText('article'), /150 EGP/)
     const before = await c.evaluate(() => db.bookings[0])
     await c.click('article a.button')
@@ -232,17 +303,24 @@ async function run() {
     await c.click('aside a[href$="/history"]')
     await c.waitForSelector('article .logo img.ready')
     assert.match(await c.innerText('article'), /Cancelled/)
+    await profile(c, 'customer')
     const race = await Promise.all([1, 2].map(() => api({ op: 'book', r: after[0] }, token)))
     assert.equal(race.filter((x) => x.code === 'slot').length, 1)
     assert.equal(race.filter((x) => x.data).length, 1)
     await c.click('.lang')
     assert(await c.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-    await o.click('aside a[href$="/calendar"]')
+    await o.click('aside a[href$="/bookings"]')
     await o.waitForSelector('article .identity img.ready')
     assert.match(await o.innerText('main'), /customer/)
     assert.equal(await o.locator('article').count(), 2)
     await o.waitForFunction(() => document.querySelectorAll('article img.ready').length === 6)
     const current = await api({ op: 'load' }, o)
+    assert.equal(await o.locator('article a[href="tel:01001111222"]').count(), 2)
+    assert.equal(current.data.users.find((x) => x.email === emailFor('customer')).phone, '01001111222')
+    for (const viewer of ['', outsider.token]) {
+      const visible = await api({ op: 'load' }, viewer)
+      assert(!visible.data.users.some((x) => x.email === emailFor('customer')))
+    }
     const own = current.data.shops[0]
     await api({ op: 'entity', table: 'shops', id: own.id, r: { ...own, policy: 720 } }, o)
     const booked = current.data.bookings.find((b) => !b.status)

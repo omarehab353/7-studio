@@ -2,9 +2,23 @@
   "framework": null,
   "buildCommand": "node scripts/check-storage.cjs && node scripts/vercel-static.cjs",
   "outputDirectory": "dist",
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Strict-Transport-Security", "value": "max-age=31536000" }
+      ]
+    }
+  ],
+  "functions": { "api/dashboard.js": { "includeFiles": "index.html" } },
   "rewrites": [
     { "source": "/control", "destination": "/api/control" },
-    { "source": "/shop/:slug", "destination": "/index.html" },
-    { "source": "/shop/:slug/:branch", "destination": "/index.html" }
+    { "source": "/owner/:path*", "destination": "/api/dashboard?target=owner/:path*" },
+    { "source": "/customer/:path*", "destination": "/api/dashboard?target=customer/:path*" },
+    { "source": "/explore", "destination": "/index.html" },
+    { "source": "/:section(shop|services|book|login|register|forgot-password|reset-password)/:path*", "destination": "/index.html" }
   ]
 }

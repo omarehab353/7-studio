@@ -22,7 +22,7 @@ const interval = (h) =>
 const by = (rows, id) => rows.find((x) => x.id === id)
 function view(d, u) {
   const settings = d.settings || {}
-  const own = (s) => !!u && s.owner === u.id
+  const own = (s) => u?.role === 'business_owner' && s?.owner === u.id
   const bookings = d.bookings.filter((b) => u && (b.user === u.id || own(by(d.shops, b.shop))))
   const users = d.users
     .filter((p) => p === u || bookings.some((b) => b.user === p.id))

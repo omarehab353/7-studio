@@ -1,7 +1,7 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const url = require('node:url').pathToFileURL(require('node:path').resolve('index.html')).href
 ;(async () => {
+  const { server, url } = await require('./demo.cjs')()
   const browser = await chromium.launch({ channel: 'msedge' })
   try {
     const context = await browser.newContext({
@@ -54,16 +54,16 @@ const url = require('node:url').pathToFileURL(require('node:path').resolve('inde
     }
     await click('.card a')
     await click('.banner a')
-    await p.waitForURL('**#book/s0/s0cairo')
+    await p.waitForURL('**/book/s0/s0cairo')
     await p.waitForSelector('main .stack, main .stack a.panel')
     assert.match(await p.innerText('main'), /Price unavailable/)
     await click('.lang')
     assert.match(await p.innerText('main'), /السعر غير متاح/)
     await click('.lang')
     const enterBranches = async () => {
-      await p.goto(url + '#login/owner')
+      await p.goto(url + '/login/owner')
       await click('[data-do^=demo]')
-      await click('aside a[href="#owner/branches"]')
+      await click('aside a[href="/owner/branches"]')
     }
     await enterBranches()
     await click('main .gold')
@@ -78,14 +78,14 @@ const url = require('node:url').pathToFileURL(require('node:path').resolve('inde
     )
     await click('dialog .gold')
     await p.reload()
-    await p.waitForSelector('aside a[href="#owner/branches"]')
+    await p.waitForSelector('aside a[href="/owner/branches"]')
     await p.locator('.panel').filter({ hasText: 'Test Branch' }).locator('[data-do^=edit]').click()
     assert.equal(await p.inputValue('[name=address]'), 'West Cairo')
     assert.equal(await p.inputValue('[name=latitude]'), '30.0444')
     await p.fill('[name=mapsUrl]', 'https://maps.google.com/?q=30.0445,31.2357')
     await click('dialog .gold')
     await click('[data-do=logout]')
-    await p.goto(url + '#explore')
+    await p.goto(url + '/explore')
     await start()
     await p.waitForSelector('.distance')
     assert.match(await p.locator('.card').first().innerText(), /Test Branch/)
@@ -148,6 +148,7 @@ const url = require('node:url').pathToFileURL(require('node:path').resolve('inde
     )
     console.log('Existing appointments and owner prices preserved')
   } finally {
+    server.close()
     await browser.close()
   }
 })()

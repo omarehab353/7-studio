@@ -14,14 +14,55 @@ const esc = (s) =>
 const label = (o) => esc(t(o.name))
 const icon = (name, size = 20) =>
   `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" class="i-${name}">${icons[name]}</svg>`
+const filePreview = location.protocol === 'file:'
+const localArchive = !hosted && new URLSearchParams(location.search).has('local')
+function routeUrl(view) {
+  const [key, search] = view.split('?')
+  const path = cleanPath(key)
+  const params = new URLSearchParams(search?.replaceAll('&amp;', '&'))
+  if (localArchive) params.set('local', '')
+  if (filePreview || (localArchive && dashboardView(path))) {
+    params.set('view', path)
+    return (filePreview ? location.pathname : '/') + '?' + params
+  }
+  return path + (params.size ? '?' + params : '')
+}
+function currentView() {
+  const params = new URLSearchParams(location.search)
+  const path =
+    (filePreview || localArchive) && params.has('view')
+      ? params.get('view')
+      : filePreview || location.pathname === '/index.html'
+        ? '/'
+        : location.pathname.replace(/\/$/, '') || '/'
+  params.delete('view')
+  params.delete('local')
+  const fragment = new URL(location.href).hash.slice(1)
+  if (path.startsWith('/reset-password/') && fragment.startsWith('token='))
+    params.set('token', fragment.slice(6))
+  return [viewName(path), params]
+}
+function migrateBookmark() {
+  const fragment = new URL(location.href).hash.slice(1)
+  if (
+    !/^(home|guest|customer|owner|book|explore|shop|services|login|register|forgot|reset)(?:[/?]|$)/.test(
+      fragment,
+    )
+  )
+    return
+  if (fragment.startsWith('reset/')) {
+    const [view, secret] = fragment.split('?')
+    history.replaceState(null, '', routeUrl(view) + '#' + (secret || ''))
+  } else history.replaceState(null, '', routeUrl(fragment))
+}
 function link(url, text, cls = '') {
-  let href = '#' + url
+  let href = routeUrl(url)
   if (url.startsWith('shop/') && $('meta[name="studio-server"]')) {
     const [, id, branch] = url.split('/')
     const shop = find('shops', id)
     if (shop) href = publicUrl(shop, branch ? find('branches', branch) : null)
   }
-  return `<a class="${cls}" href="${href}">${text}</a>`
+  return `<a data-route class="${cls}" href="${esc(href)}">${text}</a>`
 }
 const btn = (action, text, cls = '', extra = '') =>
   `<button type="button" data-do="${action}" class="${cls}" ${extra}>${text}</button>`
@@ -68,8 +109,9 @@ const customer = () => (currentRole() === 'customer' ? session() : null)
 const owner = () => (currentRole() === 'business_owner' ? session() : null)
 const landing = () => (owner() ? 'owner/overview' : customer() ? 'customer/overview' : 'home')
 function go(url) {
-  if (location.hash === '#' + url) render()
-  else location.hash = url
+  const target = routeUrl(url)
+  if (location.pathname + location.search !== target) history.pushState(null, '', target)
+  render()
 }
 let timer
 function notice(s) {

@@ -23,6 +23,33 @@ function details(b) {
  <p>${esc(t(b.title))} · ${money(b.price)} · <span class="status s${b.status}">${t(statuses[b.status])}</span></p>
  <p>${pretty(b.date)} · ${clock(b.time)} – ${clock((b.time + b.duration) % 1440) + (b.time + b.duration >= 1440 ? t(' next day| اليوم التالي') : '')}</p><div class="identity">${avatar(p)}${label(p)}</div>`
 }
+function customerContact(u) {
+  if (!owner() || !u) return ''
+  const phone = (u.phone || '').trim()
+  const number = phone.replace(/\s/g, '')
+  if (!/^\+?\d{7,15}$/.test(number))
+    return '<small>' + t('No phone number available|رقم الهاتف غير متاح') + '</small>'
+  return (
+    '<div class="customer-contact"><bdi dir="ltr">' +
+    esc(phone) +
+    '</bdi><a class="button" href="tel:' +
+    number +
+    '">' +
+    t('Call Customer|اتصل بالعميل') +
+    '</a></div>'
+  )
+}
+function appointmentCustomer(b) {
+  const person = find('users', b.user)
+  return person && owner()
+    ? '<div><b class="identity">' +
+        avatar(person) +
+        label(person) +
+        '</b>' +
+        customerContact(person) +
+        '</div>'
+    : ''
+}
 function bookingList(list, business = false) {
   return `<div class="stack">${
     list
@@ -34,7 +61,7 @@ function bookingList(list, business = false) {
       ${hosted && !business && b.status === 1 && !db.reviews?.some((x) => x.booking === b.id) ? btn('review ' + b.id, t('Leave a review|اكتب تقييماً')) : ''}
       ${
         business
-          ? `<div class="row"><b class="identity">${avatar(find('users', b.user))}${label(find('users', b.user))}</b>${b.status === 0 ? btn('status ' + b.id, t('Update status|تحديث الحالة')) : ''}</div>`
+          ? `<div class="row">${appointmentCustomer(b)}${b.status === 0 ? btn('status ' + b.id, t('Update status|تحديث الحالة')) : ''}</div>`
           : b.status === 0
             ? `<small>${policy(shop)}</small><div class="actions">${edit ? link(['book', b.shop, b.branch, b.service, b.barber, b.date].join('/') + '?edit=' + b.id, t('Reschedule|تغيير الموعد'), 'button') : btn('', t('Reschedule|تغيير الموعد'), '', 'disabled')}${btn('cancel ' + b.id, t('Cancel booking|إلغاء الحجز'), 'danger', edit ? '' : 'disabled')}</div>${edit ? '' : '<small>' + t(messages.policy) + '</small>'}`
             : link('book/' + b.shop, t('Book again|احجز مجدداً'), 'plain')
@@ -176,6 +203,16 @@ const accountOptions = [
 ]
 actions.choose = (role) =>
   go(route[0] + (role ? '/' + (role === 'business_owner' ? 'owner' : 'customer') : ''))
+function recoveryRoles() {
+  return (
+    '<section class="page narrow stack"><h1>' +
+    t('Forgot Password?|نسيت كلمة المرور؟') +
+    '</h1>' +
+    link('forgot/customer', t('Customer|عميل'), 'gold') +
+    link('forgot/owner', t('Business Owner|صاحب عمل'), 'button') +
+    '</section>'
+  )
+}
 function forgotPassword(key) {
   return `<section class="page narrow stack">${link('login/' + key, icon('arrow-left') + t('Back to login|العودة لتسجيل الدخول'), 'plain')}
  <h1>${t('Forgot Password?|نسيت كلمة المرور؟')}</h1>
@@ -196,7 +233,7 @@ function auth(register, key) {
  <div class="selected-role">${icon(i, 24)}${t(name)}${icon('circle-check')}</div>
  <form class="stack" id="auth">
  ${pendingBooking && !ownerForm ? `<p>${t('Sign in as a customer to finish booking.|سجّل الدخول كعميل لإتمام الحجز.')}</p>${btn('abandon', t('Cancel booking process|إلغاء عملية الحجز'), 'plain')}` : ''}
- <small>${hosted ? t('Your session ends on refresh or logout.|تنتهي الجلسة عند تحديث الصفحة أو تسجيل الخروج.') : t('Local demo only. Use sample details and a test password.|تجربة محلية فقط. استخدم بيانات وكلمة مرور تجريبية.')}</small>
+ <small>${hosted ? t('You stay signed in on this device. Log out on shared devices.|ستبقى مسجلاً على هذا الجهاز. سجّل الخروج عند استخدام جهاز مشترك.') : t('Local demo only. Use sample details and a test password.|تجربة محلية فقط. استخدم بيانات وكلمة مرور تجريبية.')}</small>
  ${register ? field('Full Name|الاسم الكامل', 'name') + phone() : ''}
  ${field('Email|البريد الإلكتروني', 'email', '', 'email', 'required autocomplete="email"')}
  ${field('Password|كلمة المرور', 'password', '', 'password', `required minlength="6" autocomplete="${register ? 'new' : 'current'}-password"`)}
@@ -212,7 +249,10 @@ function auth(register, key) {
 function enterAccount(person) {
   activeUserId = person.id
   if (!hosted) sessionStorage.setItem('studio-demo-user', person.id)
-  go(customer() && pendingBooking ? pendingBooking : landing())
+  const next = dashboardView(sessionStorage.getItem('studio-next') || '')
+  sessionStorage.removeItem('studio-next')
+  const intended = next && next.split('/')[0] === landing().split('/')[0] ? next : landing()
+  go(customer() && pendingBooking ? pendingBooking : intended)
 }
 actions.demo = (role) => {
   if (hosted || session() || route[0] !== 'login' || authRole(route[1]) !== role) return

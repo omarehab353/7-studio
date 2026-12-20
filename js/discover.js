@@ -12,7 +12,7 @@ function searchBar(home = false) {
   const any = t('Any date|أي تاريخ')
   return `<form id="search" class="search">
     <label>${icon('search', 22)}<input aria-label="${t('Search shops and services|ابحث عن صالون أو خدمة')}" name="q" placeholder="${t('Shop or service|صالون أو خدمة')}" value="${esc(v.q)}"></label>
-    <label>${icon('map-pin', 22)}<input name="area" aria-label="${t(manualLabel)}" placeholder="${t('City or area|مدينة أو منطقة')}" list="areas" value="${esc(v.area)}"><datalist id="areas">${[...new Set([...egyptCities.map(city => t(city)), ...active('branches').map(b => t(b.name))])].map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist></label>
+    <label>${icon('map-pin', 22)}<input name="area" aria-label="${t(manualLabel)}" placeholder="${t('City or area|مدينة أو منطقة')}" list="areas" value="${esc(v.area)}"><datalist id="areas">${[...new Set([...egyptCities.map((city) => t(city)), ...active('branches').map((b) => t(b.name))])].map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist></label>
     <label class="date">${icon('calendar-days', 21)}<span>${v.date ? pretty(v.date) : any}</span><input type="date" aria-label="${any}" min="${day()}" value="${v.date || ''}" name="date">${icon('chevron-down', 16)}</label>
     ${submit('Search|بحث')}</form>`
 }
@@ -232,7 +232,7 @@ function dateStrip(date, path, suffix, available) {
     const inner = `<span>${fmt.format(when)}</span><b>${when.getUTCDate().toLocaleString(ar ? 'ar-EG' : 'en')}</b>`
     const attrs = `data-date="${d}" aria-label="${pretty(d)}" ${date === d ? 'aria-current="date"' : ''}`
     return open
-      ? `<a ${attrs} href="#${path}/${d}${suffix}">${inner}</a>`
+      ? `<a ${attrs} data-route href="${esc(routeUrl(path + '/' + d + suffix))}">${inner}</a>`
       : `<button type="button" ${attrs} disabled>${inner}</button>`
   }).join('')
   return `<div class="row"><b>${pretty(date)} · ${t('Cairo time|توقيت القاهرة')}</b>
@@ -397,15 +397,6 @@ function booking([, id, bid, vid, pid, date, time], params) {
 }
 changes.slotDate = (e) => {
   if (e.value >= day())
-    go(
-      e.dataset.path +
-        '/' +
-        e.value +
-        location.hash
-          .split('?')
-          .slice(1)
-          .map((s) => '?' + s)
-          .join(''),
-    )
+    go(e.dataset.path + '/' + e.value + (currentView()[1].size ? '?' + currentView()[1] : ''))
   else render(false)
 }

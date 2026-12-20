@@ -1,4 +1,4 @@
-let googleLoader
+let googleLoader, googleSize
 function googleBox(mode) {
   return `<div id="googleButton" data-mode="${mode}" role="group" aria-label="Google">${t('Loading Google…|جار تحميل جوجل…')}</div>`
 }
@@ -57,15 +57,27 @@ async function initGoogle() {
         } else await finish()
       },
     })
-    box.replaceChildren()
-    api.renderButton(box, {
-      type: 'standard',
-      theme: 'outline',
-      size: 'large',
-      shape: 'pill',
-      text: mode === 'register' ? 'signup_with' : mode === 'login' ? 'signin_with' : 'continue_with',
-      locale: ar ? 'ar' : 'en',
-    })
+    googleSize?.disconnect()
+    let previousWidth
+    const draw = () => {
+      const width = Math.floor(box.getBoundingClientRect().width)
+      if (!box.isConnected || !width || width === previousWidth) return
+      previousWidth = width
+      box.replaceChildren()
+      api.renderButton(box, {
+        type: 'standard',
+        theme: 'outline',
+        size: 'large',
+        shape: 'pill',
+        text: 'continue_with',
+        logo_alignment: 'center',
+        width: Math.min(width, 400),
+        locale: ar ? 'ar' : 'en',
+      })
+    }
+    draw()
+    googleSize = new ResizeObserver(draw)
+    googleSize.observe(box)
   } catch {
     box.textContent = t(messages.google)
   }
@@ -83,7 +95,7 @@ let resetToken = ''
 function resetPage(key, params) {
   if (params.has('token')) {
     resetToken = params.get('token')
-    history.replaceState(null, '', '#reset/' + key)
+    history.replaceState(null, '', routeUrl('reset/' + key))
   }
   if (!resetToken) return forgotPassword(key)
   return `<section class="page narrow stack"><h1>${t('Choose a new password|اختر كلمة مرور جديدة')}</h1><form id="reset" class="stack">
