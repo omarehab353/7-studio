@@ -189,7 +189,13 @@ async function run() {
     await c.click('header a[href="#home"]')
     await c.locator('.card a').first().click()
     await c.click('.banner .gold')
+    await c.waitForSelector('.banner', { state: 'detached' })
+    const firstChoice = await c.locator('.stack a.panel').first().getAttribute('href')
     await c.locator('.stack a.panel').first().click()
+    await c.waitForFunction((previous) => {
+      const next = document.querySelector('.stack a.panel')
+      return next && next.getAttribute('href') !== previous
+    }, firstChoice)
     await c.locator('.stack a.panel').first().click()
     await c.fill('[name=slotDate]', await c.evaluate(() => day(4)))
     await c.waitForFunction(() => location.hash.includes(day(4)))

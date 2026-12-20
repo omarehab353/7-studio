@@ -101,6 +101,7 @@ app.post('/api/maps/resolve', async (req, res) => {
     fail('expand')
   }
 })
+app.get('/privacy.html', (_, res) => res.sendFile(__dirname + '/privacy.html'))
 for (const dir of ['assets', 'js']) app.use('/' + dir, express.static(__dirname + '/' + dir))
 app.get('/style.css', (_, res) => res.sendFile(__dirname + '/style.css'))
 const html = require('node:fs')

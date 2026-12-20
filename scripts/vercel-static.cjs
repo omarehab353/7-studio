@@ -11,6 +11,7 @@ for (const dir of ['js', 'assets']) {
   }
 }
 copyFileSync('style.css', 'dist/style.css')
+copyFileSync('privacy.html', 'dist/privacy.html')
 const html = readFileSync('index.html', 'utf8').replace(
   '<head>',
   `<head>

@@ -140,7 +140,7 @@ function render(scroll = true) {
       : '') +
     (views[page] || home)()
   $('footer').innerHTML =
-    `<div class="wrap row">${brand()}<small>© ${new Date().getFullYear()} 7 STUDIO</small></div>`
+    `<div class="wrap row" style="flex-wrap:wrap">${brand()}<a href="/privacy.html${ar ? '#ar' : ''}">${t('Privacy|الخصوصية')}</a><small>© ${new Date().getFullYear()} 7 STUDIO</small></div>`
   $('.date-strip [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' })
   if ($('#googleButton')) initGoogle()
   const tab = $('aside nav .active')
