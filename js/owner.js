@@ -78,7 +78,7 @@ function ownerPage(key = 'overview') {
                   (r.address ? ' · ' + esc(t(r.address)) : '') +
                   (r.duration ? ' · ' + money(r.price) + ' · ' + r.duration + ' ' + t('min|دقيقة') : '')
                 : policy(r)
-            return `<div class="panel row"><div><h3>${label(r)}</h3><small>${subtitle}</small></div>
+            return `<div class="panel row"><div><h3>${['shops', 'barbers', 'hours'].includes(key) ? avatar(r, key === 'shops') : ''}${label(r)}</h3><small>${subtitle}</small></div>
           <div class="actions">${
             key === 'hours'
               ? btn('hours ' + r.id, t('Edit availability|تعديل التوفر'))
@@ -102,7 +102,7 @@ function ownerPage(key = 'overview') {
       Array.from(new Set(list.map((b) => b.user)))
         .map((id) => {
           const u = find('users', id)
-          return `<div class="panel row"><span>${label(u)}<small>${esc(u.email)} · ${esc(u.phone)}</small></span>${money(revenue(list.filter((b) => b.user === id)))}</div>`
+          return `<div class="panel row"><span>${avatar(u)}${label(u)}<small>${esc(u.email)} · ${esc(u.phone)}</small></span>${money(revenue(list.filter((b) => b.user === id)))}</div>`
         })
         .join('') || empty()
   } else if (key === 'settings') {
@@ -164,8 +164,8 @@ actions.status = (id) =>
 actions.setStatus = (id, value) => {
   const b = find('bookings', id)
   if (!owner() || !b || !owned().some((shop) => shop.id === b.shop)) return
-  if (!b.status) b.status = +value
-  commit()
+  if (!hosted && !b.status) b.status = +value
+  commit(undefined, { op: 'status', id, status: +value })
 }
 function assignments(branch, ids) {
   const list = shopServices(find('branches', branch).shop)
@@ -180,7 +180,8 @@ function assignments(branch, ids) {
 }
 changes.assignedBranch = (e) => ($('#assignments').innerHTML = assignments(e.value, []))
 actions.edit = (table, id) => {
-  const r = find(table, id) || {}
+  const original = find(table, id)
+  const r = structuredClone(original || {})
   const branch = r.branch || filters.branch || locations()[0]?.id
   const shop = r.shop || find('branches', branch)?.shop || owned()[0]?.id
   let fields = field(
@@ -196,6 +197,24 @@ actions.edit = (table, id) => {
       'number',
       'required min="0" max="720"',
     )
+  if (table === 'shops') {
+    fields +=
+      photoField(r, true) +
+      field('Description|الوصف', 'description', r.description || '', 'text', 'maxlength="500"')
+    if (id)
+      fields +=
+        field(
+          'Public URL · /shop/|الرابط العام',
+          'slugBase',
+          r.slug.slice(0, -r.code.length - 1),
+          'text',
+          'required maxlength="60" dir="ltr"',
+        ) +
+        '<small dir="ltr">– ' +
+        esc(r.code) +
+        '</small>'
+  }
+  if (table === 'barbers') fields += photoField(r)
   if (table === 'services' || table === 'branches')
     fields += select('Shop|الصالون', 'shop', pairs(owned()), shop, id ? 'disabled' : 'required')
   if (table === 'branches') {
@@ -284,13 +303,27 @@ actions.edit = (table, id) => {
     }
     if (table === 'branches' && (v.latitude === '') !== (v.longitude === ''))
       return error('Enter both coordinates or leave both empty.|أدخل الإحداثيين أو اتركهما فارغين.')
+    if (table === 'shops' && id && v.slugBase + '-' + r.code !== r.slug) {
+      if (!renameSlug(db.shops, r, v.slugBase)) return error(messages.slug)
+      if (
+        !confirm(
+          t(
+            'Change public URL? The old link will still work.|تغيير الرابط العام؟ سيظل الرابط القديم متاحاً.',
+          ),
+        )
+      ) {
+        Object.assign(r, structuredClone(original))
+        return
+      }
+    }
+    const image = await applyPhoto(r)
     if (!id) {
       r.id = uid()
       if (table === 'shops') Object.assign(r, { owner: owner().id, photo: 0, count: 0 })
       if (table === 'barbers')
         Object.assign(r, { branch: v.assignedBranch, hours: schedule(), blocks: [] })
       if (v.shop) r.shop = v.shop
-      db[table].push(r)
+      if (!hosted) db[table].push(r)
     }
     if (t(r.name) !== v.name) r.name = v.name
     if (table === 'branches') {
@@ -300,12 +333,13 @@ actions.edit = (table, id) => {
       r.longitude = v.longitude === '' ? null : Number(v.longitude)
       delete query.distances
     }
-    if (table === 'shops') r.policy = +v.policy
+    if (table === 'shops') Object.assign(r, { policy: +v.policy, description: v.description })
     if (table === 'services')
       Object.assign(r, { price: v.price === '' ? null : +v.price, duration: +v.duration })
     if (table === 'barbers') r.services = fd.getAll('assigned')
     filters.branch = ''
-    commit()
+    if (!hosted && id) Object.assign(original, r)
+    await commit(undefined, { op: 'entity', table, id, r, image })
   }
 }
 actions.remove = (table, id) => {
@@ -322,6 +356,7 @@ actions.remove = (table, id) => {
     return notice('Resolve confirmed bookings first.|أغلق الحجوزات المؤكدة أولاً.')
   modal(t('Remove|حذف') + ' ' + label(r) + '?', btn('removeNow', t('Remove|حذف'), 'danger'))
   actions.removeNow = () => {
+    if (hosted) return commit(undefined, { op: 'entity', table, id, r: { removed: true } })
     r.removed = true
     if (table === 'services')
       db.barbers.forEach((p) => (p.services = p.services.filter((x) => x !== id)))
@@ -355,9 +390,11 @@ actions.hours = (id) => {
     )
     if (hours.some((h) => h && h[0] >= h[1]) || (v.block && v.from >= v.to))
       return error('End must follow start.|يجب أن تكون النهاية بعد البداية.')
-    p.hours = hours
-    p.blocks = p.blocks.filter((_, i) => v['keep' + i])
-    if (v.block) p.blocks.push({ date: v.block, start: minutes(v.from), end: minutes(v.to) })
-    commit()
+    const updated = structuredClone(p)
+    updated.hours = hours
+    updated.blocks = p.blocks.filter((_, i) => v['keep' + i])
+    if (v.block) updated.blocks.push({ date: v.block, start: minutes(v.from), end: minutes(v.to) })
+    if (!hosted) Object.assign(p, updated)
+    commit(undefined, { op: 'entity', table: 'barbers', id, r: updated })
   }
 }

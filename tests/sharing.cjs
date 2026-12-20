@@ -1,3 +1,4 @@
+process.env.STUDIO_LOCAL_ONLY = 1
 const assert = require('node:assert/strict')
 const { chromium } = require('playwright')
 const app = require('../server.cjs')
@@ -64,10 +65,8 @@ const parse = require('../js/maps.js')
     await visit('owner/share')
     assert.equal(await p.locator('.qr svg').count(), 4)
     const urls = await p.locator('.public-url').allTextContents()
-    assert.deepEqual(urls.slice(-2), [
-      root + '/shop/elite-barbershop',
-      root + '/shop/elite-barbershop-2',
-    ])
+    assert.notEqual(urls[2], urls[3])
+    for (const url of urls.slice(-2)) assert.match(url, /elite-barbershop-[a-z0-9]{9}$/)
     await click('[data-do="copy s0"]')
     assert.equal(await p.evaluate(() => window.copied), urls[0])
     for (const [host, param] of [
@@ -104,8 +103,8 @@ const parse = require('../js/maps.js')
       name: 'Example',
       phone: '01001234567',
       email: 'sample@example.net',
-      password: 'Sample123',
-      confirmPassword: 'Sample123',
+      password: 'Validabc123!',
+      confirmPassword: 'Validabc123!',
     }))
       await p.fill('[name=' + key + ']', val)
     await click('#auth .gold')

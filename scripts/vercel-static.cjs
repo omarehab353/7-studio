@@ -9,11 +9,11 @@ for (const dir of ['js', 'assets']) {
   }
 }
 copyFileSync('style.css', 'dist/style.css')
-const html = readFileSync('index.html','utf8').replace('<head>', `<head>
+const html = readFileSync('index.html', 'utf8').replace(
+  '<head>',
+  `<head>
     <meta name="studio-server" content="vercel" />
-    <script>
-      if (location.pathname.startsWith('/shop/')) {
-        history.replaceState(null, '', '/#' + location.pathname.slice(1))
-      }
-    </script>`)
-writeFileSync('dist/index.html',html)
+    <base href="/">
+    ${process.env.DATABASE_URL ? '<meta name="studio-api" content="enabled">' : ''}`,
+)
+writeFileSync('dist/index.html', html)

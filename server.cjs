@@ -1,7 +1,7 @@
-// Optional local server. No identity, bookings or visitor coordinates are sent here.
 const express = require('express')
 const parseMapLink = require('./js/maps.js')
 const app = express()
+app.post('/api/studio', express.json({ limit: '4mb' }), require('./database/service.cjs'))
 app.use(express.json({ limit: '8kb' }))
 app.post('/api/maps/resolve', async (req, res) => {
   const fail = (code) => res.status(422).json({ code })
@@ -55,11 +55,14 @@ app.post('/api/maps/resolve', async (req, res) => {
 })
 for (const dir of ['assets', 'js']) app.use('/' + dir, express.static(__dirname + '/' + dir))
 app.get('/style.css', (_, res) => res.sendFile(__dirname + '/style.css'))
-app.get(['/shop/:slug', '/shop/:slug/:branch'], (req, res) => res.redirect('/#' + req.path.slice(1)))
 const html = require('node:fs')
   .readFileSync(__dirname + '/index.html', 'utf8')
-  .replace('<head>', '<head><meta name="studio-server" content="express">')
-app.get(['/', '/index.html'], (_, res) => res.send(html))
+  .replace(
+    '<head>',
+    '<head><base href="/"><meta name="studio-server" content="express">' +
+      (process.env.STUDIO_LOCAL_ONLY ? '' : '<meta name="studio-api" content="enabled">'),
+  )
+app.get(['/', '/index.html', '/shop/:slug', '/shop/:slug/:branch'], (_, res) => res.send(html))
 module.exports = app
 if (require.main === module)
   app.listen(process.env.PORT || 3000, '127.0.0.1', () =>

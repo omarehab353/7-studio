@@ -1,0 +1,346 @@
+const { randomUUID: uid, randomBytes, createHash, pbkdf2, timingSafeEqual } = require('node:crypto')
+const { promisify } = require('node:util')
+const { transaction, media } = require('./store.cjs')
+const { checks, availableTimes, renameSlug, migrateSlugs } = require('../js/rules.js')
+const digest = (value) => createHash('sha256').update(value).digest('hex')
+function check(ok, code = 'invalid') {
+  if (!ok) throw Object.assign(Error(code), { reason: code })
+}
+const valid = (s, n = 120) => typeof s === 'string' && s.trim() && s.length <= n
+const number = (n, a, b) => Number.isInteger(n) && n >= a && n <= b
+const interval = (h) =>
+  Array.isArray(h) && h.length === 2 && number(h[0], 0, 1439) && number(h[1], h[0] + 1, 1440)
+const by = (rows, id) => rows.find((x) => x.id === id)
+function view(d, u) {
+  const own = (s) => !!u && s.owner === u.id
+  const bookings = d.bookings.filter((b) => u && (b.user === u.id || own(by(d.shops, b.shop))))
+  const users = d.users
+    .filter((p) => p === u || bookings.some((b) => b.user === p.id))
+    .map((p) => {
+      if (p !== u) return { id: p.id, name: p.name, image: p.image, email: p.email, phone: p.phone }
+      const { verifier, ...safe } = p
+      return safe
+    })
+  const visible = (table, key) =>
+    d[table].filter((x) => !x.removed || bookings.some((b) => b[key] === x.id))
+  const shops = visible('shops', 'shop').map(({ owner, ...s }) => ({
+    ...s,
+    ...(owner === u?.id ? { owner } : {}),
+  }))
+  const barbers = visible('barbers', 'barber').map((p) => {
+    if (own(by(d.shops, by(d.branches, p.branch).shop))) return p
+    const blocks = [
+      ...p.blocks,
+      ...d.bookings
+        .filter(
+          (b) =>
+            b.barber === p.id &&
+            b.status !== 2 &&
+            !bookings.includes(b) &&
+            b.date >= new Date(Date.now() - 86400000).toISOString().slice(0, 10),
+        )
+        .map((b) => ({ date: b.date, start: b.time, end: b.time + b.duration })),
+    ]
+    return { ...p, blocks }
+  })
+  return {
+    shops,
+    users,
+    barbers,
+    bookings,
+    branches: visible('branches', 'branch'),
+    services: visible('services', 'service'),
+  }
+}
+function entity(d, u, { table, id, r }) {
+  check(
+    u.role === 'business_owner' && ['shops', 'branches', 'services', 'barbers'].includes(table),
+    'denied',
+  )
+  const list = d[table],
+    old = by(list, id)
+  check(!id || (old && !old.removed))
+  const item = old || { id: uid() }
+  const branch = by(d.branches, old?.branch || r.branch)
+  const shop =
+    table === 'shops' ? old : by(d.shops, table === 'barbers' ? branch?.shop : old?.shop || r.shop)
+  if (old || table !== 'shops') check(shop && shop.owner === u.id && !shop.removed, 'denied')
+  if (r.removed) {
+    const ref = { shops: 'shop', branches: 'branch', services: 'service', barbers: 'barber' }[table]
+    check(old && !d.bookings.some((b) => !b.status && b[ref] === id))
+    if (table === 'shops')
+      check(![...d.branches, ...d.services].some((b) => b.shop === id && !b.removed))
+    if (table === 'branches') check(!d.barbers.some((p) => p.branch === id && !p.removed))
+    if (table === 'services') for (const p of d.barbers) p.services = p.services.filter((x) => x !== id)
+    item.removed = true
+    return item
+  }
+  check(valid(r.name))
+  item.name = r.name
+  if (table === 'shops') {
+    check(number(r.policy, 0, 720) && typeof r.description === 'string' && r.description.length <= 500)
+    Object.assign(item, {
+      owner: u.id,
+      policy: r.policy,
+      description: r.description,
+      photo: item.photo ?? 0,
+      count: item.count ?? 0,
+    })
+    if (old && r.slug !== old.slug) {
+      check(
+        typeof r.slug === 'string' &&
+          r.slug.endsWith('-' + old.code) &&
+          renameSlug(list, item, r.slug.slice(0, -old.code.length - 1)),
+        'slug',
+      )
+    }
+  } else if (table === 'barbers') {
+    check(
+      branch &&
+        !branch.removed &&
+        Array.isArray(r.services) &&
+        r.services.every((id) =>
+          d.services.some((v) => v.id === id && !v.removed && v.shop === shop.id),
+        ),
+    )
+    check(
+      Array.isArray(r.hours) && r.hours.length === 7 && r.hours.every((h) => h === null || interval(h)),
+    )
+    check(
+      Array.isArray(r.blocks) &&
+        r.blocks.every(
+          (b) =>
+            typeof b.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(b.date) && interval([b.start, b.end]),
+        ),
+    )
+    Object.assign(item, {
+      branch: branch.id,
+      services: r.services,
+      hours: r.hours,
+      blocks: r.blocks.map(({ date, start, end }) => ({ date, start, end })),
+    })
+  } else if (table === 'services') {
+    check(number(r.duration, 5, 720) && (r.price === null || (Number.isFinite(r.price) && r.price >= 0)))
+    Object.assign(item, { shop: shop.id, duration: r.duration, price: r.price })
+  } else {
+    const { address = '', mapsUrl, latitude, longitude } = r
+    check(
+      typeof address === 'string' &&
+        address.length <= 180 &&
+        typeof mapsUrl === 'string' &&
+        mapsUrl.length <= 4096,
+    )
+    check(
+      (latitude === null && longitude === null) ||
+        (Number.isFinite(latitude) &&
+          Math.abs(latitude) <= 90 &&
+          Number.isFinite(longitude) &&
+          Math.abs(longitude) <= 180),
+    )
+    Object.assign(item, { shop: shop.id, address, mapsUrl, latitude, longitude })
+  }
+  if (!old) list.push(item)
+  migrateSlugs(d.shops)
+  return item
+}
+function booking(d, u, { id, op, r, status }) {
+  const b = by(d.bookings, id)
+  if (id) check(b && b.status === 0, 'changed')
+  if (op === 'status') {
+    check(
+      b && u.role === 'business_owner' && by(d.shops, b.shop).owner === u.id && number(status, 1, 3),
+      'denied',
+    )
+    b.status = status
+    return
+  }
+  check(u.role === 'customer' && (!b || b.user === u.id), 'denied')
+  if (b) {
+    check(
+      Date.parse(b.date + 'T00:00:00+04:00') + b.time * 60000 - Date.now() >
+        by(d.shops, b.shop).policy * 3600000,
+      'policy',
+    )
+    if (op === 'cancel') {
+      b.status = 2
+      return
+    }
+    check(r.previous === b.date + '/' + b.time, 'changed')
+  }
+  check(op === 'book')
+  const p = by(d.barbers, (b || r).barber),
+    v = by(d.services, (b || r).service)
+  const branch = by(d.branches, p?.branch),
+    shop = by(d.shops, v?.shop)
+  check(p && v && branch && shop && !branch.removed && !shop.removed && branch.shop === shop.id, 'slot')
+  check(b || (v.price === r.price && v.duration === r.duration), 'changed')
+  check(
+    typeof r.date === 'string' &&
+      availableTimes(p, b ? { ...v, duration: b.duration } : v, r.date, id, d.bookings).includes(r.time),
+    'slot',
+  )
+  if (b) {
+    check(b.time !== r.time || b.date !== r.date)
+    ;(b.history ??= []).push({ date: b.date, time: b.time, changedAt: Date.now() })
+    Object.assign(b, { date: r.date, time: r.time })
+  } else
+    d.bookings.push({
+      id: uid(),
+      user: u.id,
+      barber: p.id,
+      branch: branch.id,
+      shop: shop.id,
+      service: v.id,
+      title: v.name,
+      price: v.price,
+      duration: v.duration,
+      date: r.date,
+      time: r.time,
+      status: 0,
+    })
+}
+function profile(d, u, r) {
+  check(
+    valid(r.name) &&
+      valid(r.email, 254) &&
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email) &&
+      valid(r.phone, 20) &&
+      /^\+?\d{7,15}$/.test(r.phone.replaceAll(' ', '')),
+  )
+  const email = r.email.toLowerCase()
+  check(!d.users.some((p) => p !== u && p.email === email), 'email')
+  Object.assign(u, { name: r.name, email, phone: r.phone })
+}
+function authorize(d, hash) {
+  d.sessions = d.sessions.filter((s) => s.until > Date.now())
+  const u = by(d.users, d.sessions.find((s) => s.hash === hash)?.user)
+  check(u, 'denied')
+  return u
+}
+async function picture(image) {
+  check(typeof image === 'string' && image.length <= 4000030, 'image')
+  const match = /^data:image\/(png|jpeg|webp);base64,/.exec(image)
+  check(match, 'image')
+  try {
+    const bytes = Buffer.from(image.slice(match[0].length), 'base64')
+    check(bytes.length <= 3000000, 'image')
+    const input = require('sharp')(bytes, {
+      limitInputPixels: 25000000,
+    })
+    check((await input.metadata()).format === match[1])
+    return await input.rotate().resize(512, 512, { fit: 'cover' }).webp().toBuffer()
+  } catch {
+    check(false, 'image')
+  }
+}
+module.exports = async (req, res) => {
+  res.set('Cache-Control', 'private, no-store')
+  let staged, removed
+  try {
+    check(req.is('application/json'))
+    const { op, r = {}, image, id } = req.body
+    const hash = digest(req.get('authorization') || '')
+    const auth = op === 'register' || op === 'login'
+    let salt, derived, token
+    if (auth) {
+      check(
+        ['customer', 'business_owner'].includes(r.role) &&
+          valid(r.email, 254) &&
+          typeof r.password === 'string' &&
+          r.password.length <= 1024,
+      )
+      if (op === 'register') check(checks(r.password).every(Boolean), 'weak')
+      salt =
+        op === 'login'
+          ? await transaction((d) => d.users.find((p) => p.email === r.email.toLowerCase())?.id || uid())
+          : uid()
+      derived = await promisify(pbkdf2)(r.password, salt, 600000, 32, 'sha256')
+      token = randomBytes(32).toString('hex')
+    }
+    if (image) {
+      check(['entity', 'profile'].includes(op))
+      await transaction((d) => authorize(d, hash))
+      const bytes = await picture(image)
+      staged = uid()
+      await media('put', staged, bytes)
+    }
+    const result = await transaction((d) => {
+      migrateSlugs(d.shops)
+      let u, target
+      if (auth) {
+        if (op === 'register') {
+          u = { id: salt, role: r.role, verifier: derived.toString('hex'), favorites: [], rewards: [] }
+          profile(d, u, r)
+          if (u.role === 'business_owner') {
+            check(valid(r.businessName))
+            u.businessName = r.businessName
+          }
+          d.users.push(u)
+        } else {
+          u = by(d.users, salt)
+          check(
+            u &&
+              u.email === r.email.toLowerCase() &&
+              timingSafeEqual(derived, Buffer.from(u.verifier, 'hex')),
+            'login',
+          )
+          check(u.role === r.role, 'role')
+        }
+        d.sessions.push({ hash: digest(token), user: u.id, until: Date.now() + 86400000 })
+      } else if (op === 'logout') d.sessions = d.sessions.filter((s) => s.hash !== hash)
+      else if (req.get('authorization')) u = authorize(d, hash)
+      if (op === 'picture') {
+        const scope = view(d, u)
+        check(
+          id && [...scope.users, ...scope.shops, ...scope.barbers].some((p) => p.image === id),
+          'denied',
+        )
+        return null
+      }
+      if (!auth && !['load', 'logout'].includes(op)) {
+        check(u, 'denied')
+        if (op === 'profile') {
+          profile(d, u, r)
+          target = u
+        } else if (op === 'entity') target = entity(d, u, req.body)
+        else if (op === 'favorite') {
+          check(u.role === 'customer' && by(d.shops, id))
+          u.favorites = u.favorites.includes(id)
+            ? u.favorites.filter((x) => x !== id)
+            : [...u.favorites, id]
+        } else if (op === 'reward') {
+          const cost = [100, 250][id]
+          check(
+            u.role === 'customer' &&
+              number(id, 0, 1) &&
+              d.bookings.filter((b) => b.user === u.id && b.status === 1).length * 50 -
+                u.rewards.reduce((n, x) => n + x.cost, 0) >=
+                cost,
+          )
+          u.rewards.push({
+            cost,
+            i: id,
+            date: new Date(Date.now() + 14400000).toISOString().slice(0, 10),
+          })
+        } else booking(d, u, req.body)
+        if (image !== undefined) {
+          check(
+            target &&
+              (op === 'profile' || ['shops', 'barbers'].includes(req.body.table)) &&
+              (staged || image === null),
+          )
+          removed = target.image
+          target.image = staged || null
+        }
+      }
+      return { data: view(d, u), user: u?.id, token }
+    })
+    staged = null
+    if (removed) await media('delete', removed).catch(() => {})
+    if (op === 'picture') return res.type('webp').send(await media('get', id))
+    res.json(result)
+  } catch (e) {
+    if (staged) await media('delete', staged).catch(() => {})
+    res.status(e.reason === 'denied' ? 403 : e.reason ? 409 : 503).json({ code: e.reason || 'server' })
+  }
+}

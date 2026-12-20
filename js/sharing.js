@@ -1,12 +1,14 @@
 function publicUrl(shop, branch) {
   const path = 'shop/' + encodeURIComponent(shop.slug) + (branch ? '/' + branch.id : '')
   return $('meta[name="studio-server"]')
-    ? location.origin + '/' + path
+    ? location.origin + '/' + path + (!hosted && $('meta[name="studio-api"]') ? '?local' : '')
     : location.href.split('#')[0] + '#' + path
 }
 function sharePage() {
   return (
-    `<p>${t('Local preview. Custom shops need a hosted site and shared database to work on other devices.|معاينة محلية. تحتاج الصالونات الجديدة لاستضافة وقاعدة بيانات مشتركة لتعمل على أجهزة أخرى.')}</p>` +
+    (hosted
+      ? ''
+      : `<p>${t('Local preview. Custom shops need a hosted site and shared database to work on other devices.|معاينة محلية. تحتاج الصالونات الجديدة لاستضافة وقاعدة بيانات مشتركة لتعمل على أجهزة أخرى.')}</p>`) +
     (owned()
       .map((shop) => {
         const url = publicUrl(shop)
@@ -19,7 +21,7 @@ function sharePage() {
             : `<a class="button" target="_blank" rel="noopener noreferrer" href="${esc(href)}">${name}</a>`
         return `<article class="panel share"><div class="qr" role="img" aria-label="QR · ${label(shop)}">${code.createSvgTag({ scalable: true })}</div>
  <div class="stack"><h3>${label(shop)}</h3><a class="public-url" href="${esc(url)}">${esc(url)}</a>
- <div class="actions">${btn('copy ' + shop.id, t('Copy Link|نسخ الرابط'), 'gold')}
+ <div class="actions">${btn('copy ' + shop.id, t('Copy for Instagram|نسخ لإنستغرام'))}${btn('copy ' + shop.id, t('Copy Link|نسخ الرابط'), 'gold')}
  ${external('https://wa.me/?text=' + encodeURIComponent(url), 'WhatsApp')}
  ${external('https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(url), 'Facebook')}</div>
  <small>${t('For Instagram, copy this link and add it under Edit profile → Links.|للمشاركة على إنستغرام، انسخ الرابط وأضفه في تعديل الملف الشخصي ← الروابط.')}</small>

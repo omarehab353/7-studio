@@ -1,16 +1,23 @@
 # 7 STUDIO
 
-Run `npm ci` and `npm start`, then open [7 STUDIO](http://127.0.0.1:3000). This enables the Express Maps resolver and clean shop links. Opening [index.html](./index.html) directly still supports coordinate links and hash routes. Browser storage is separate for each origin.
+Use Node 24. Run `npm ci` and `npm start` and open [7 STUDIO](http://127.0.0.1:3000). Express creates a private local SQLite repository and separate image files under the ignored `.studio/` directory. Back up both together. New server installations start empty. Register a business owner to create the first shop.
+
+## Hosting and upgrades
+
+1. For Vercel, run [database/repository.sql](database/repository.sql) with a private PostgreSQL application role that owns the table. Keep the studio schema outside public REST access. This additive migration creates one locked JSONB repository using the existing data shape. The previous [relational sketch](database/booking.sql) is unused. Do not run the sketch as a migration.
+2. Set server-only `DATABASE_URL` at build and runtime and connect a **private** Vercel Blob store via `BLOB_READ_WRITE_TOKEN`. Redeploy with the checked-in Vercel rewrites and Node 24. Without a database URL the static build stays in browser mode. Missing Blob configuration causes upload errors. Keep secrets outside the repository. Use HTTPS. Test an owner upload and an independent customer booking on staging.
+3. Server writes serialize on the repository row. Slot checks and appointment edits happen in the same transaction. This approach suits small deployments. Before larger rollouts add request limits and monitoring, split high-volume operations into indexed records and test database backups and recovery. Google OAuth and reset emails remain unconfigured.
+4. The previous site had no shared customer database. Open **Local archive & demo** on the original browser and origin, or use `/?local`. File-based installations still open via index.html. The archive keeps legacy accounts, password verifiers, relationships and bookings in place. Images there use IndexedDB. The data is browser-local and anyone with access to that browser can inspect it. Never use real personal data in demo mode. No browser account is granted server access by importing its local role. Moving private legacy data into shared storage requires an operator-reviewed migration with identity and business ownership verification.
+5. On repository access the slug backfill assigns a stable suffix once, keeping shop IDs intact. Existing slugs are aliases. Legacy shop hashes resolve to canonical links on HTTP. Original directory entries share preassigned random codes across browsers. Custom archive entries only resolve where their records exist. In Shop Settings change the readable part and confirm to keep the suffix and previous links.
 
 ## Shop links and Google Maps
 
-In **Share Your Shop**, copy a shop or branch URL. Shop slugs are assigned once and retained after renaming. The QR code is generated locally. The Express route `/shop/:slug/:branch?` opens the shop directly. Static hosting uses hash links. File links and loopback URLs are local previews only. Social sharing requires a publicly reachable site. Custom shops and appointments only exist in the same browser profile and origin until shared persistence is connected.
+In **Share Your Shop**, copy a shop or branch URL. Shop slugs are assigned once and retained after renaming. The QR code is generated locally. The Express route `/shop/:slug/:branch?` opens the shop directly. Static hosting uses hash links. File links and loopback URLs are local previews only. Social sharing requires a publicly reachable site. Server-created shops and appointments persist across sessions. Photos accept JPEG, PNG and WebP up to 3 MB and 25 megapixels. The app crops square previews and stores re-encoded WebP images separately. Personal images require a session with access to the profile or an associated customer booking.
 
 In **Branches**, paste a Google Maps pin link and preview the location. Direct coordinates are range checked, not proof a business exists. Check the pin and address before saving. Express follows supported Google short redirects. For named addresses, place IDs and reverse lookup, enable Google's Geocoding API and supply `GOOGLE_MAPS_API_KEY` through the server environment before startup. Keep the key off the client. Unresolvable redirects or ambiguous results require an expanded location link. Previewing loads an external Google Maps iframe with branch coordinates. The server listens on loopback for local development. Add authenticated owner checks and request limits before exposing the resolver.
 
-[PostgreSQL design draft](database/booking.sql) targets a private Supabase schema behind Express. It has not been applied. Enforce owner and customer roles server-side and allocate unique slugs with retry on conflict. Serve public shop records from an explicit field allowlist.
 
-## Try both sides
+## Try both sides in the local archive
 
 - Every page load starts as a guest. Choose **Log in**, select the customer or business owner card and choose **Try demo account** to use sample data. Log out before switching roles. On small screens scroll the dashboard navigation horizontally.
 - **Sign up** opens two role cards. Both forms require a name, phone, email, password and confirmation. Business owners also enter their business name, which prefills their first shop name.
@@ -29,13 +36,12 @@ For a local example, set a test browser's location to 30.04442, 31.23571 in Cair
 
 New sample services start without prices. Owners enter a price in Services. Unpriced services show **Price unavailable** and remain bookable. Completed bookings without a recorded price are excluded from revenue. Existing stored amounts are preserved. Updating a service price does not reprice existing bookings.
 
-For a future Express API backed by Supabase PostgreSQL, store prices as fixed precision amounts in EGP, and save address and nullable paired latitude/longitude fields per branch. The client can keep calculating distances from public branch records without transmitting visitor coordinates.
 
 ## Frontend boundaries
 
 - `js/data.js` contains the mock repository, demo records, scheduling, cancellation and points rules. The other scripts provide shared rendering, discovery, booking, account and management views. Hash routes allow navigation without server rewriting.
 - The local account verifier and role guards are for demonstration. Guest, customer and business owner routes are separated in the browser. The active identity stays in memory and is cleared on logout or reload. All demo records are local to this browser. There is no barber login. Google sign-in remains disabled pending OAuth and profile phone completion.
-- Future Express and PostgreSQL work should move authentication, role checks, appointment validation, conflict prevention across simultaneous users, status transitions and rewards to the server. Replace the local repository and direct state updates with API calls. The local Express helper handles static files, links and Maps only.
+- The server API in `database/service.cjs` enforces account roles and ownership and derives prices, appointment durations and rewards. Passwords are verified using PBKDF2. Session tokens are memory-only on the client, expire after 24 hours on the server and are revoked on logout. Public results omit private profiles and bookings.
 
 ## Browser checks
 

@@ -205,57 +205,56 @@ function loadRepository() {
   })
   return data
 }
-const db = loadRepository()
+const hosted =
+  !!document.querySelector('meta[name="studio-api"]') &&
+  !new URLSearchParams(location.search).has('local')
+// Stable random suffixes for the original bundled directory across fresh browser profiles.
+const directoryCodes = [
+  '6116b063c',
+  '1e419acfe',
+  '5a2627d64',
+  '7411bd6a9',
+  'a11c8a33c',
+  '189f62f4f',
+  '292fe9bba',
+  'a87bcb379',
+]
+function migrateLocalDirectory(shops) {
+  const original = seed().shops
+  for (const shop of shops) {
+    if (shop.code) continue
+    const i = original.findIndex((s) => s.id === shop.id)
+    if (i < 0) continue
+    const base = slugBase(original[i].name)
+    const slug = slugBase(shop.name) + '-' + directoryCodes[i]
+    if (slugTaken(shops, slug)) continue
+    shop.aliases = [...new Set([base, shop.slug].filter(Boolean))]
+    shop.code = directoryCodes[i]
+    shop.slug = slug
+  }
+  migrateSlugs(shops)
+}
+const db = hosted
+  ? { shops: [], users: [], barbers: [], branches: [], bookings: [], services: [] }
+  : loadRepository()
 // Older versions persisted the active account alongside shared demo records.
 delete db.session
 for (const user of db.users) if (user.role === 'owner') user.role = 'business_owner'
-function assignSlugs() {
-  const used = new Set(db.shops.flatMap((s) => [s.id, s.slug]))
-  for (const s of db.shops) {
-    if (s.slug) continue
-    const base =
-      s.name
-        .normalize('NFKC')
-        .toLowerCase()
-        .replace(/[^\p{L}\p{N}]+/gu, '-')
-        .slice(0, 60)
-        .replace(/^-|-$/g, '') || 'studio'
-    let slug = base
-    for (let n = 2; used.has(slug); n++) slug = base + '-' + n
-    s.slug = slug
-    used.add(slug)
-  }
-}
 const save = () => {
-  assignSlugs()
+  if (hosted) throw Error('Use server mutation')
+  migrateLocalDirectory(db.shops)
   localStorage.setItem(storageKey, JSON.stringify(db))
 }
 window.addEventListener('storage', (event) => {
-  if (event.key === storageKey && event.newValue) Object.assign(db, JSON.parse(event.newValue))
+  if (!hosted && event.key === storageKey && event.newValue)
+    Object.assign(db, JSON.parse(event.newValue))
 })
 const find = (table, id) => db[table].find((r) => r.id === id)
 const active = (table) => db[table].filter((r) => !r.removed)
-const overlaps = (start, end, a, b) => start < b && end > a
-function slots(barber, service, date, ignore) {
-  const range = barber.hours[new Date(date).getUTCDay()]
-  if (!range || barber.removed || service.removed || !barber.services.includes(service.id)) return []
-  const busy = barber.blocks.filter((b) => b.date === date).map((b) => [b.start, b.end])
-  db.bookings
-    .filter((b) => b.barber === barber.id && b.date === date && b.id !== ignore && b.status !== 2)
-    .forEach((b) => busy.push([b.time, b.time + b.duration]))
-  const result = []
-  for (let t = range[0]; t + service.duration <= range[1]; t += service.duration) {
-    if (
-      timestamp(date, t) > Date.now() &&
-      !busy.some(([a, b]) => overlaps(t, t + service.duration, a, b))
-    )
-      result.push(t)
-  }
-  return result
-}
+const slots = (p, v, d, id) => availableTimes(p, v, d, id, db.bookings)
 const canChange = (b) =>
   b.status === 0 && timestamp(b.date, b.time) - Date.now() > find('shops', b.shop).policy * 3600000
 const balance = (user) =>
   db.bookings.filter((b) => b.user === user.id && b.status === 1).length * 50 -
   user.rewards.reduce((n, r) => n + r.cost, 0)
-save()
+if (!hosted) save()

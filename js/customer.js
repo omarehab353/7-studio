@@ -8,7 +8,7 @@ const customerTabs = [
 ]
 function dashboard(role, tabs, key, content, filter = '') {
   const person = role === 'owner' ? owner() : customer()
-  return `<div class="wrap dashboard"><aside><h3>${label(person)}</h3>
+  return `<div class="wrap dashboard"><aside>${avatar(person)}<h3>${label(person)}</h3>
     ${person.businessName ? '<small>' + esc(person.businessName) + '</small>' : ''}
     <nav>${tabs.map(([id, i, l]) => link(role + '/' + id, icon(i, 18) + t(l), key === id ? 'active' : '')).join('')}</nav></aside>
     <section><div class="row heading"><h1>${t(tabs.find((x) => x[0] === key)?.[2] || tabs[0][2])}</h1>${filter}</div>${content}</section></div>`
@@ -16,6 +16,13 @@ function dashboard(role, tabs, key, content, filter = '') {
 const stats = (list) =>
   `<div class="stats">${list.map(([l, n]) => `<div class="panel"><small>${t(l)}</small><strong>${n}</strong></div>`).join('')}</div>`
 const byTime = (a, b) => a.date.localeCompare(b.date) || a.time - b.time
+function details(b) {
+  const s = find('shops', b.shop),
+    p = find('barbers', b.barber)
+  return `<div class="identity">${avatar(s, true)}<div><b>${label(s)}</b><small>${label(find('branches', b.branch))}</small></div></div>
+ <p>${esc(t(b.title))} · ${money(b.price)} · <span class="status s${b.status}">${t(statuses[b.status])}</span></p>
+ <p>${pretty(b.date)} · ${clock(b.time)} – ${clock(b.time + b.duration)}</p><div class="identity">${avatar(p)}${label(p)}</div>`
+}
 function bookingList(list, business = false) {
   return `<div class="stack">${
     list
@@ -23,14 +30,12 @@ function bookingList(list, business = false) {
         const shop = find('shops', b.shop),
           edit = canChange(b)
         return `<article class="panel">
-      <div class="row"><h3>${esc(t(b.title))} · ${money(b.price)}</h3><span class="status s${b.status}">${t(statuses[b.status])}</span></div>
-      <p>${pretty(b.date)} · ${clock(b.time)} – ${clock(b.time + b.duration)}</p>
-      <p>${[label(shop), label(find('branches', b.branch)), label(find('barbers', b.barber))].join(' · ')}</p>
+      ${details(b)}
       ${
         business
-          ? `<div class="row"><b>${label(find('users', b.user))}</b>${b.status === 0 ? btn('status ' + b.id, t('Update status|تحديث الحالة')) : ''}</div>`
+          ? `<div class="row"><b class="identity">${avatar(find('users', b.user))}${label(find('users', b.user))}</b>${b.status === 0 ? btn('status ' + b.id, t('Update status|تحديث الحالة')) : ''}</div>`
           : b.status === 0
-            ? `<small>${policy(shop)}</small>${edit ? `<div class="actions">${link('book/' + b.shop + '?edit=' + b.id, t('Modify|تعديل'), 'button')}${btn('cancel ' + b.id, t('Cancel booking|إلغاء الحجز'), 'danger')}</div>` : ''}`
+            ? `<small>${policy(shop)}</small><div class="actions">${edit ? link(['book', b.shop, b.branch, b.service, b.barber, b.date].join('/') + '?edit=' + b.id, t('Reschedule|تغيير الموعد'), 'button') : btn('', t('Reschedule|تغيير الموعد'), '', 'disabled')}${btn('cancel ' + b.id, t('Cancel booking|إلغاء الحجز'), 'danger', edit ? '' : 'disabled')}</div>${edit ? '' : '<small>' + t(messages.policy) + '</small>'}`
             : link('book/' + b.shop, t('Book again|احجز مجدداً'), 'plain')
       }
     </article>`
@@ -41,13 +46,13 @@ function bookingList(list, business = false) {
 actions.cancel = (id) =>
   modal(
     t('Cancel booking?|إلغاء الحجز؟'),
-    `<p>${pretty(find('bookings', id).date)}</p>${btn('cancelNow ' + id, t('Yes, cancel|نعم، إلغاء'), 'danger')}`,
+    `${details(find('bookings', id))}${btn('cancelNow ' + id, t('Yes, cancel|نعم، إلغاء'), 'danger')}`,
   )
 actions.cancelNow = (id) => {
   const b = find('bookings', id)
   if (canChange(b) && b.user === customer().id) {
-    b.status = 2
-    commit('Booking cancelled|تم إلغاء الحجز')
+    if (!hosted) b.status = 2
+    commit('Booking cancelled|تم إلغاء الحجز', { op: 'cancel', id })
   } else {
     actions.close()
     notice('Cancellation period ended|انتهت مهلة الإلغاء')
@@ -61,12 +66,12 @@ actions.redeem = (i) => {
   const user = customer(),
     cost = rewards[i][1]
   if (balance(user) >= cost) {
-    user.rewards.push({ date: day(), cost, i })
-    commit('Reward redeemed|تم استبدال المكافأة')
+    if (!hosted) user.rewards.push({ date: day(), cost, i })
+    commit('Reward redeemed|تم استبدال المكافأة', { op: 'reward', id: +i })
   }
 }
 function profile(person) {
-  return `<form class="panel stack" id="profile">${field('Full name|الاسم الكامل', 'name', person.name)}${field('Email|البريد الإلكتروني', 'email', person.email, 'email')}${phone(person.phone)}${submit()}</form>`
+  return `<form class="panel stack" id="profile">${photoField(person)}${field('Full name|الاسم الكامل', 'name', person.name)}${field('Email|البريد الإلكتروني', 'email', person.email, 'email')}${phone(person.phone)}${submit()}</form>`
 }
 const phone = (value) =>
   field(
@@ -76,12 +81,13 @@ const phone = (value) =>
     'tel',
     'required minlength="7" pattern="[+0-9 ]{7,20}"',
   )
-forms.profile = (v) => {
+forms.profile = async (v) => {
   const person = route[0] === 'owner' ? owner() : customer()
   if (db.users.some((u) => u !== person && u.email.toLowerCase() === v.email.toLowerCase()))
     return error('Email already used|البريد مستخدم بالفعل')
-  Object.assign(person, v)
-  commit()
+  const image = await applyPhoto(person)
+  if (!hosted) Object.assign(person, v)
+  await commit(undefined, { op: 'profile', r: v, image })
 }
 function customerPage(key = 'overview') {
   const c = customer(),
@@ -155,7 +161,7 @@ actions.choose = (role) =>
 function forgotPassword(key) {
   return `<section class="page narrow stack">${link('login/' + key, icon('arrow-left') + t('Back to login|العودة لتسجيل الدخول'), 'plain')}
  <h1>${t('Forgot Password?|نسيت كلمة المرور؟')}</h1>
- <p>${t('This local demo can’t send password reset emails. Return to login to retry or use the demo account.|لا يمكن لهذه النسخة المحلية إرسال رسائل إعادة تعيين كلمة المرور. ارجع لتسجيل الدخول للمحاولة مجددًا أو استخدم الحساب التجريبي.')}</p></section>`
+ <p>${hosted ? t('Password reset email is unavailable. Return to login to retry.|استعادة كلمة المرور بالبريد غير متاحة. ارجع لتسجيل الدخول للمحاولة مجدداً.') : t('This local demo can’t send password reset emails. Return to login to retry or use the demo account.|لا يمكن لهذه النسخة المحلية إرسال رسائل إعادة تعيين كلمة المرور. ارجع لتسجيل الدخول للمحاولة مجددًا أو استخدم الحساب التجريبي.')}</p></section>`
 }
 function auth(register, key) {
   const role = authRole(key)
@@ -172,28 +178,45 @@ function auth(register, key) {
  <div class="selected-role">${icon(i, 24)}${t(name)}${icon('circle-check')}</div>
  <form class="stack" id="auth">
  ${pendingBooking && !ownerForm ? `<p>${t('Sign in as a customer to finish booking.|سجّل الدخول كعميل لإتمام الحجز.')}</p>${btn('abandon', t('Cancel booking process|إلغاء عملية الحجز'), 'plain')}` : ''}
- <small>${t('Local demo only. Use sample details and a test password.|تجربة محلية فقط. استخدم بيانات وكلمة مرور تجريبية.')}</small>
+ <small>${hosted ? t('Your session ends on refresh or logout.|تنتهي الجلسة عند تحديث الصفحة أو تسجيل الخروج.') : t('Local demo only. Use sample details and a test password.|تجربة محلية فقط. استخدم بيانات وكلمة مرور تجريبية.')}</small>
  ${register ? field('Full Name|الاسم الكامل', 'name') + phone() : ''}
  ${field('Email|البريد الإلكتروني', 'email', '', 'email', 'required autocomplete="email"')}
  ${field('Password|كلمة المرور', 'password', '', 'password', `required minlength="6" autocomplete="${register ? 'new' : 'current'}-password"`)}
  ${register ? field('Confirm Password|تأكيد كلمة المرور', 'confirmPassword', '', 'password', 'required minlength="6" autocomplete="new-password"') : ''}
+ ${register ? passwordHelp() : ''}
  ${register && ownerForm ? field('Business Name|اسم النشاط التجاري', 'businessName') : ''}
  ${register ? '' : link('forgot/' + key, t('Forgot Password?|نسيت كلمة المرور؟'), 'plain')}
- ${submit(title)}
+ ${register ? submit(title).replace('<button', '<button disabled') : submit(title)}
  <button type="button" disabled>${t(register ? 'Sign up with Google|إنشاء حساب باستخدام Google' : 'Continue with Google|المتابعة عبر Google')}</button>
  <small>${t('Requires future Google OAuth integration.|يتطلب تكامل Google OAuth لاحقاً.')}</small>
  ${link((register ? 'login/' : 'register/') + key, t(register ? 'Already registered? Log in|لديك حساب؟ سجّل الدخول' : ownerForm ? 'Business Owner Registration|تسجيل صاحب عمل' : 'Customer Registration|تسجيل عميل'), 'plain')}
- ${register ? '' : btn('demo ' + role, t('Try demo account|تجربة حساب تجريبي'))}</form></section>`
+ ${register || hosted ? '' : btn('demo ' + role, t('Try demo account|تجربة حساب تجريبي'))}</form></section>`
 }
 function enterAccount(person) {
   activeUserId = person.id
   go(customer() && pendingBooking ? pendingBooking : landing())
 }
 actions.demo = (role) => {
-  if (session() || route[0] !== 'login' || authRole(route[1]) !== role) return
+  if (hosted || session() || route[0] !== 'login' || authRole(route[1]) !== role) return
   enterAccount(find('users', role === 'customer' ? 'guest' : 'demo'))
 }
-actions.logout = () => {
+actions.logout = async () => {
+  if (hosted) {
+    if (saving) return
+    const signout = requestStudio({ op: 'logout' }).catch(() => notice(messages.server))
+    accessToken = ''
+    for (const url of pictures.values()) url.then((x) => URL.revokeObjectURL(x)).catch(() => {})
+    pictures.clear()
+    Object.assign(db, { users: [], bookings: [], shops: [], branches: [], services: [], barbers: [] })
+    activeUserId = null
+    $('dialog').replaceChildren()
+    go('home')
+    saving = true
+    await signout
+    saving = false
+    await syncStudio({ op: 'load' })
+    render()
+  }
   query = {}
 
   activeUserId = null
@@ -209,12 +232,16 @@ forms.auth = async (v) => {
   if (mode === 'register') {
     if (!/^\+?\d{7,15}$/.test(v.phone.replaceAll(' ', '')))
       return error('Enter a valid phone number.|أدخل رقم هاتف صحيحاً.')
-    if (v.password.trim().length < 6)
-      return error('Use at least six characters.|استخدم ستة أحرف على الأقل.')
+    if (!checks(v.password).every(Boolean)) return error(messages.weak)
     if (v.password !== v.confirmPassword) {
       form.elements.confirmPassword.focus()
       return error('Passwords do not match.|كلمتا المرور غير متطابقتين.')
     }
+  }
+  if (hosted) {
+    if (await syncStudio({ op: mode, r: { ...v, role, confirmPassword: undefined } }))
+      enterAccount(session())
+    return
   }
   const email = v.email.toLowerCase()
   let person = db.users.find((u) => u.email.toLowerCase() === email)

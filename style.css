@@ -1955,3 +1955,22 @@ progress::-webkit-progress-value {
     padding: 4px;
   }
 }
+
+.portrait {
+ display:inline-grid;place-items:center;position:relative;vertical-align:middle;
+ width:42px;height:42px;flex:none;border-radius:50%;overflow:hidden;
+ background:#ebf2ff;color:#245ac0;margin-inline-end:6px;
+}
+.portrait.logo{width:58px;height:58px;border-radius:16px;background:#fff0f2;color:#b5122b}
+.card .portrait.logo{width:40px;height:40px;border-radius:12px}
+.banner .portrait.logo,.photo-edit .portrait{width:80px;height:80px}
+body .portrait img{position:absolute;inset:0;display:none;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+body .portrait img.ready{display:block}
+.identity,.photo-edit{display:flex;align-items:center;gap:10px;overflow-wrap:anywhere;min-width:0}
+.photo-edit{padding:16px;border-radius:18px;background:#f4f7fc;flex-wrap:wrap}
+.photo-edit .actions{margin-top:10px}
+.photo-edit [hidden]{display:none}
+.password-help{display:grid;gap:6px;grid-template-columns:1fr 1fr;align-items:center}
+.password-help meter,.password-help [role=alert]{grid-column:1/-1;width:100%;accent-color:#3478f6}
+.password-help .met{color:#146045}
+.password-help strong{grid-column:2;grid-row:1;text-align:end}

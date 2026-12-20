@@ -1,0 +1,228 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { chromium } = require('playwright')
+for (const name of ['DATABASE_URL', 'BLOB_READ_WRITE_TOKEN', 'VERCEL', 'STUDIO_LOCAL_ONLY'])
+  delete process.env[name]
+process.env.STUDIO_DIRECTORY = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'studio-test-'))
+const app = require('../server.cjs')
+const { migrateSlugs, renameSlug } = require('../js/rules.js')
+const legacy = [
+  { name: 'Elite', slug: 'elite', id: 's1' },
+  { name: 'Elite', id: 's2' },
+]
+migrateSlugs(legacy)
+const snapshot = structuredClone(legacy)
+migrateSlugs(legacy)
+assert.deepEqual(legacy, snapshot)
+assert.notEqual(legacy[0].slug, legacy[1].slug)
+assert.deepEqual(legacy[0].aliases, ['elite'])
+assert(!renameSlug(legacy, legacy[0], 'Bad URL'))
+async function run() {
+  const server = app.listen(0, '127.0.0.1')
+  await require('node:events').once(server, 'listening')
+  const root = 'http://127.0.0.1:' + server.address().port
+  const browser = await chromium.launch({ channel: 'msedge' })
+  const errors = []
+  const page = async () => {
+    const p = await browser.newPage({ viewport: { width: 390, height: 840 } })
+    p.setDefaultTimeout(4500)
+    p.on('pageerror', (e) => errors.push(e.message))
+    p.on('response', (r) => {
+      if (r.status() >= 400) r.json().then((data) => console.log(data.code))
+    })
+    return p
+  }
+  async function api(payload, token = '') {
+    const resp = await fetch(root + '/api/studio', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: token },
+      body: JSON.stringify(payload),
+    })
+    return resp.json()
+  }
+  const password = require('crypto').randomUUID() + '!Ax1'
+  async function sign(p, role, register = true) {
+    await p.goto(root + '/#' + (register ? 'register' : 'login') + '/' + role)
+    if (register) {
+      await p.fill('[name=name]', role)
+      await p.fill('[name=phone]', '01001111222')
+      if (role === 'owner') await p.fill('[name=businessName]', 'Elite')
+      await p.fill('[name=password]', 'abc')
+      assert(await p.isDisabled('#auth .gold'))
+      await p.fill('[name=confirmPassword]', password)
+    }
+    await p.fill('[name=email]', role + '@example.org')
+    await p.fill('[name=password]', password)
+    await p.click('#auth .gold')
+    await p.waitForSelector('.dashboard')
+  }
+  async function upload(p, color) {
+    const buffer = await require('sharp')({
+      create: { width: 64, height: 70, channels: 3, background: color },
+    })
+      .png()
+      .toBuffer()
+    await p.setInputFiles('.photo-edit input', { name: 'upload.png', mimeType: 'image/png', buffer })
+    await p.waitForSelector('.photo-edit img.ready')
+  }
+  async function profile(p, role) {
+    const go = () => p.click('aside a[href$="/' + (role === 'owner' ? 'settings' : 'profile') + '"]')
+    let last
+    for (const color of ['red', 'blue', null, 'green']) {
+      await go()
+      if (color) await upload(p, color)
+      else await p.click('[data-do=clearPhoto]')
+      const wait = p.waitForResponse(
+        (r) => r.url().endsWith('/api/studio') && r.request().postDataJSON()?.op === 'profile',
+      )
+      await p.click('#profile .gold')
+      assert((await wait).ok())
+      await p.waitForFunction((old) => session().image !== old, last)
+      last = await p.evaluate(() => session().image)
+      if (color) await p.waitForSelector('aside img.ready')
+      else assert.equal(last, null)
+    }
+    await p.click('[data-do=logout]')
+    await p.waitForSelector('header .login')
+    await sign(p, role, false)
+    await p.waitForSelector('aside img.ready')
+    assert.equal((await api({ op: 'picture', id: last })).code, 'denied')
+  }
+  try {
+    for (const role of ['business_owner', 'customer'])
+      assert.equal(
+        (await api({ op: 'register', r: { role, email: 'abc@example.org', password: 'weak' } })).code,
+        'weak',
+      )
+    const o = await page()
+    await sign(o, 'owner')
+    await profile(o, 'owner')
+    for (const table of ['shops', 'branches', 'services', 'barbers', 'shops']) {
+      await o.click('aside a[href$="/' + table + '"]')
+      await o.click('[data-do="edit ' + table + '"]')
+      await o.fill('dialog [name=name]', table === 'shops' ? 'Elite' : table)
+      if (table === 'services') await o.fill('[name=price]', '150')
+      if (table === 'barbers') await o.check('dialog [type=checkbox]')
+      if (['shops', 'barbers'].includes(table)) await upload(o, 'yellow')
+      await o.click('dialog .gold')
+      await o.waitForSelector('dialog', { state: 'hidden' })
+    }
+    const [shop, other] = await o.evaluate(() => db.shops)
+    assert.notEqual(shop.image, other.image)
+    assert.notEqual(shop.slug, other.slug)
+    for (const table of ['shops', 'barbers']) {
+      await o.click('aside a[href$="/' + table + '"]')
+      for (const color of ['blue', null, 'red']) {
+        await o
+          .locator('[data-do^="edit ' + table + ' "]')
+          .first()
+          .click()
+        if (color) await upload(o, color)
+        else await o.click('dialog [data-do=clearPhoto]')
+        await o.click('dialog .gold')
+        await o.waitForSelector('dialog', { state: 'hidden' })
+        assert.equal(await o.evaluate((t) => !!db[t][0].image, table), !!color)
+      }
+    }
+    await o.click('aside a[href$="/shops"]')
+    const old = root + '/shop/' + shop.slug
+    await o.click('[data-do="edit shops ' + shop.id + '"]')
+    await o.fill('[name=slugBase]', 'new-name')
+    o.once('dialog', (d) => d.accept())
+    await o.click('dialog .gold')
+    await o.waitForSelector('dialog', { state: 'hidden' })
+    const outsider = await api({
+      op: 'register',
+      r: {
+        name: 'Other',
+        email: 'other@example.org',
+        phone: '01001111223',
+        password,
+        businessName: 'Other',
+        role: 'business_owner',
+      },
+    })
+    assert.equal(
+      (await api({ op: 'entity', table: 'shops', id: shop.id, r: shop }, outsider.token)).code,
+      'denied',
+    )
+    const visitor = await page()
+    await visitor.goto(old)
+    await visitor.waitForSelector('.banner img.ready')
+    assert(visitor.url().endsWith('new-name-' + shop.code))
+    await visitor.reload()
+    await visitor.waitForSelector('.stack img.ready')
+    assert.equal(await visitor.innerText('h1'), 'Elite')
+    const c = await page()
+    await sign(c, 'customer')
+    await profile(c, 'customer')
+    const token = await c.evaluate(() => accessToken)
+    assert.equal(
+      (await api({ op: 'entity', table: 'shops', id: shop.id, r: shop }, token)).code,
+      'denied',
+    )
+    assert.equal(
+      (await api({ op: 'profile', r: {}, image: 'data:image/png;base64,Zm9v' }, token)).code,
+      'image',
+    )
+    await c.click('header a[href="#home"]')
+    await c.locator('.card a').first().click()
+    await c.click('.banner .gold')
+    await c.locator('.stack a.panel').first().click()
+    await c.locator('.stack a.panel').first().click()
+    await c.fill('[name=slotDate]', await c.evaluate(() => day(4)))
+    await c.waitForFunction(() => location.hash.includes(day(4)))
+    await c.locator('.slots a').first().click()
+    await c.click('[data-do=confirm]')
+    await c.waitForSelector('article .logo img.ready')
+    assert.match(await c.innerText('article'), /150 EGP/)
+    const before = await c.evaluate(() => db.bookings[0])
+    await c.click('article a.button')
+    await c.locator('.slots a').first().click()
+    await c.click('[data-do=confirm]')
+    await c.waitForSelector('article .logo img.ready')
+    const after = await c.evaluate(() => db.bookings)
+    assert.equal(after.length, 1)
+    assert.equal(after[0].id, before.id)
+    assert.equal(after[0].history[0].time, before.time)
+    assert.equal((await api({ op: 'book', r: after[0] }, token)).code, 'slot')
+    await c.click('[data-do^="cancel "]')
+    await c.click('[data-do^=cancelNow]')
+    await c.waitForFunction(() => db.bookings[0].status === 2)
+    await c.click('aside a[href$="/history"]')
+    await c.waitForSelector('article .logo img.ready')
+    assert.match(await c.innerText('article'), /Cancelled/)
+    const race = await Promise.all([1, 2].map(() => api({ op: 'book', r: after[0] }, token)))
+    assert.equal(race.filter((x) => x.code === 'slot').length, 1)
+    assert.equal(race.filter((x) => x.data).length, 1)
+    await c.click('.lang')
+    assert(await c.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await o.click('aside a[href$="/calendar"]')
+    await o.waitForSelector('article .identity img.ready')
+    assert.match(await o.innerText('main'), /customer/)
+    assert.equal(await o.locator('article').count(), 2)
+    await o.waitForFunction(() => document.querySelectorAll('article img.ready').length === 6)
+    const current = await api({ op: 'load' }, await o.evaluate(() => accessToken))
+    const own = current.data.shops[0]
+    await api(
+      { op: 'entity', table: 'shops', id: own.id, r: { ...own, policy: 720 } },
+      await o.evaluate(() => accessToken),
+    )
+    const booked = current.data.bookings.find((b) => !b.status)
+    assert.equal((await api({ op: 'cancel', id: booked.id }, token)).code, 'policy')
+    assert.equal((await api({ op: 'book', id: booked.id, r: booked }, token)).code, 'policy')
+    assert.equal((await api({ op: 'load' })).data.bookings.length, 0)
+    assert.deepEqual(errors, [])
+    console.log(
+      'Server accounts, media, access, slug migration, sharing, booking audit, cancellation and race passed',
+    )
+  } finally {
+    await browser.close()
+    server.close()
+  }
+}
+run().catch((e) => {
+  console.error(e)
+  process.exitCode = 1
+})

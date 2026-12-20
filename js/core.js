@@ -14,7 +14,15 @@ const esc = (s) =>
 const label = (o) => esc(t(o.name))
 const icon = (name, size = 20) =>
   `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" class="i-${name}">${icons[name]}</svg>`
-const link = (url, text, cls = '') => `<a class="${cls}" href="#${url}">${text}</a>`
+function link(url, text, cls = '') {
+  let href = '#' + url
+  if (url.startsWith('shop/') && $('meta[name="studio-server"]')) {
+    const [, id, branch] = url.split('/')
+    const shop = find('shops', id)
+    if (shop) href = publicUrl(shop, branch ? find('branches', branch) : null)
+  }
+  return `<a class="${cls}" href="${href}">${text}</a>`
+}
 const btn = (action, text, cls = '', extra = '') =>
   `<button type="button" data-do="${action}" class="${cls}" ${extra}>${text}</button>`
 const tool = (a, i, l, c = '') => btn(a, icon(i), 'round ' + c, `aria-label="${t(l)}"`)
@@ -88,8 +96,10 @@ function error(s) {
   el.textContent = t(s)
   el.scrollIntoView({ block: 'nearest' })
 }
-function commit(msg = 'Changes saved|تم الحفظ') {
-  save()
+async function commit(msg = 'Changes saved|تم الحفظ', payload) {
+  if (hosted) {
+    if (!(await syncStudio(payload))) return
+  } else save()
   actions.close()
   render(false)
   notice(msg)

@@ -61,7 +61,11 @@ function guard(parts, params) {
 }
 function render(scroll = true) {
   actions.close()
-  const [path, params] = location.hash.slice(1).split('?')
+  const [path, params] = (
+    location.hash.slice(1) ||
+    location.pathname.match(/^\/(shop\/.*)/)?.[1] ||
+    ''
+  ).split('?')
   route = (path || 'home').split('/')
   const redirect = guard(route, new URLSearchParams(params))
   if (redirect) {
@@ -86,9 +90,18 @@ function render(scroll = true) {
     customer: () => customerPage(key),
     owner: () => ownerPage(key),
   }
-  $('main').innerHTML = (views[page] || home)()
+  $('main').innerHTML =
+    (!hosted && $('meta[name="studio-api"]')
+      ? '<div class="wrap panel">' +
+        t(
+          'Local archive · Changes stay in this browser.|أرشيف محلي · يتم حفظ التغييرات في هذا المتصفح فقط.',
+        ) +
+        ' <a href="/">' +
+        t('Live site|الموقع الرئيسي') +
+        '</a></div>'
+      : '') + (views[page] || home)()
   $('footer').innerHTML =
-    `<div class="wrap row">${brand()}<small>© ${new Date().getFullYear()} 7 STUDIO</small></div>`
+    `<div class="wrap row">${brand()}${$('meta[name="studio-api"]') ? (hosted ? '<a href="/?local">' + t('Local archive & demo|الأرشيف المحلي والتجربة') + '</a>' : '<a href="/">' + t('Return to live site|العودة للموقع') + '</a>') : ''}<small>© ${new Date().getFullYear()} 7 STUDIO</small></div>`
   const tab = $('aside nav .active')
   if (tab && tab.parentElement.scrollWidth > tab.parentElement.clientWidth)
     tab.scrollIntoView({ block: 'nearest', inline: 'center' })
@@ -98,12 +111,51 @@ function render(scroll = true) {
     $('main').focus({ preventScroll: true })
   }
 }
-document.addEventListener('click', (e) => {
+document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-do]')
   if (b) {
     const [key, ...args] = b.dataset.do.split(' ')
     if (key === 'favorite') args.push(b)
     if (!guard(route, new URLSearchParams(location.hash.split('?')[1]))) actions[key]?.(...args)
+  }
+  const a = e.target.closest('a')
+  if (
+    a?.getAttribute('href')?.startsWith('#') &&
+    location.protocol !== 'file:' &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.shiftKey
+  ) {
+    e.preventDefault()
+    if (
+      hosted &&
+      /^#(?:owner|customer)\/(?:calendar|overview|reports|customers|upcoming|history|loyalty)$/.test(
+        a.hash,
+      )
+    ) {
+      if (saving) return
+      const start = location.href
+      $('main').setAttribute('aria-busy', 'true')
+      const loaded = await syncStudio({ op: 'load' })
+      $('main').removeAttribute('aria-busy')
+      if (!loaded || start !== location.href) return
+    }
+    history.pushState(null, '', '/' + location.search + a.hash)
+    render()
+    return
+  }
+  if (
+    a?.origin === location.origin &&
+    a.pathname.startsWith('/shop/') &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.shiftKey &&
+    !a.hash
+  ) {
+    e.preventDefault()
+    history.pushState(null, '', a.href)
+    render()
+    return
   }
   if (e.target.closest('a')) $('header nav').classList.remove('open')
 })
@@ -122,9 +174,17 @@ document.addEventListener('submit', async (e) => {
   e.submitter?.setAttribute('disabled', '')
   try {
     await forms[form.id](v, fd)
+  } catch {
+    error(messages.server)
   } finally {
     e.submitter?.removeAttribute('disabled')
   }
 })
-window.addEventListener('hashchange', () => render())
-render()
+window.addEventListener('popstate', () => render())
+if (hosted) {
+  $('main').innerHTML = empty('Loading…|جار التحميل…')
+  syncStudio({ op: 'load' }).then((ok) => {
+    if (ok) render()
+    else $('main').innerHTML = empty(messages.server)
+  })
+} else render()

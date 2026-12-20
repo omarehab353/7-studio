@@ -101,7 +101,7 @@
     console.log('blocking passed')
     await visit('customer/upcoming')
     await click('article a.button')
-    for (let i = 0; i < 3; i++) await click('.stack a.panel')
+    await p.waitForSelector('[name=slotDate]')
     const later = await p.evaluate(() => day(4))
     await p.fill('input[name=slotDate]', later)
     await p.waitForTimeout(100)
@@ -128,11 +128,11 @@
       await click('[data-do="choose ' + (role === 'owner' ? 'business_owner' : 'customer') + '"]')
       await p.fill('[name=name]', 'Example')
       await p.fill('[name=phone]', '0501112233')
-      await p.fill('[name=confirmPassword]', 'Example123')
+      await p.fill('[name=confirmPassword]', 'Validabc123!')
       if (role === 'owner') await p.fill('[name=businessName]', 'Example Salon')
       const sign = async () => {
         await p.fill('[name=email]', role + '@example.org')
-        await p.fill('[name=password]', 'Example123')
+        await p.fill('[name=password]', 'Validabc123!')
         await click('#auth .gold')
         await p.waitForURL('**#' + role + '/overview')
       }

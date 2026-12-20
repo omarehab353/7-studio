@@ -2,15 +2,18 @@
   "name": "7-studio-prototype",
   "private": true,
   "scripts": {
-    "start":"node server.cjs",
-    "test": "node tests/browser.cjs && node tests/location.cjs && node tests/access.cjs && node tests/sharing.cjs"
+    "start": "node server.cjs",
+    "test": "node tests/browser.cjs && node tests/location.cjs && node tests/access.cjs && node tests/sharing.cjs && node tests/server.cjs"
   },
   "devDependencies": {
     "playwright": "1.66.1",
     "prettier": "^3.5.0"
   },
   "dependencies": {
+    "@vercel/blob": "^3.0.0",
     "express": "^5.3.0",
-    "qrcode-generator": "^2.0.4"
+    "pg": "^8.23.1",
+    "qrcode-generator": "^2.0.4",
+    "sharp": "^0.35.6"
   }
 }
