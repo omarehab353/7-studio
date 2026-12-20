@@ -58,11 +58,15 @@ function ownerPage(key = 'overview') {
     const needShop = !owned().length && key !== 'shops',
       needBranch = !locations().length && ['barbers', 'hours'].includes(key)
     if (needShop || needBranch)
-      content = link(
-        'owner/' + (needShop ? 'shops' : 'branches'),
-        t(needShop ? 'Create a shop first|أنشئ صالوناً أولاً' : 'Create a branch first|أنشئ فرعاً أولاً'),
-        'gold',
-      ) + (key === 'branches' && providers.maps ? btn('checkLocation', t('Preview a branch location|معاينة موقع فرع')) : '')
+      content =
+        link(
+          'owner/' + (needShop ? 'shops' : 'branches'),
+          t(needShop ? 'Create a shop first|أنشئ صالوناً أولاً' : 'Create a branch first|أنشئ فرعاً أولاً'),
+          'gold',
+        ) +
+        (key === 'branches' && providers.maps
+          ? btn('checkLocation', t('Preview a branch location|معاينة موقع فرع'))
+          : '')
     else
       content = `<div class="stack">${key === 'hours' ? '' : btn('edit ' + key, icon('plus') + t('Add|إضافة') + ' ' + t(entityNames[key]), 'gold')}
       ${
@@ -224,8 +228,11 @@ actions.edit = (table, id) => {
         'address',
         t(r.address || ''),
         'text',
-        'maxlength="180"',
+        'maxlength="180" list="egyptCities"',
       ) +
+      '<datalist id="egyptCities">' +
+      egyptCities.map((city) => '<option value="' + esc(t(city)) + '"></option>').join('') +
+      '</datalist>' +
       mapFields(r) +
       '<details><summary>' +
       t('Optional coordinates|إحداثيات اختيارية') +
@@ -382,7 +389,7 @@ actions.hours = (id) => {
   modal(
     label(p),
     `<form class="stack" id="schedule">
-    <small>${t('Dubai time · Uncheck days off. Existing bookings stay confirmed.|بتوقيت دبي · أزل علامة أيام العطلة. تبقى الحجوزات الحالية مؤكدة.')}</small>
+    <small>${t('Cairo time · Uncheck days off. Existing bookings stay confirmed.|بتوقيت القاهرة · أزل علامة أيام العطلة. تبقى الحجوزات الحالية مؤكدة.')}</small>
     ${select('Appointment interval · minutes|الفاصل بين المواعيد بالدقائق', 'interval', [['', t('Use service duration|حسب مدة الخدمة')], ...[30, 45, 60, 90].map((n) => [n, n])], p.interval || '')}
     <small>${t('An earlier closing time ends the shift the next day. Each booking still needs its full service time.|الإغلاق قبل الفتح يعني انتهاء الدوام في اليوم التالي. يُحجز وقت الخدمة بالكامل.')}</small>
     ${p.hours.map((h, i) => `<div class="hours"><label class="check"><input type="checkbox" name="open${i}" ${h ? 'checked' : ''}>${t(days[i])}</label>${field('Start|من', 'start' + i, clock(h?.[0] ?? 600), 'time')}${field('End|إلى', 'end' + i, clock(h?.[1] ?? 1260), 'time')}</div>`).join('')}

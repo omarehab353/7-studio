@@ -211,6 +211,7 @@ function auth(register, key) {
 }
 function enterAccount(person) {
   activeUserId = person.id
+  if (!hosted) sessionStorage.setItem('studio-demo-user', person.id)
   go(customer() && pendingBooking ? pendingBooking : landing())
 }
 actions.demo = (role) => {
@@ -220,17 +221,15 @@ actions.demo = (role) => {
 actions.logout = async () => {
   if (hosted) {
     if (saving) return
-    const signout = syncStudio({ op: 'logout' })
-    accessToken = ''
+    if (!(await syncStudio({ op: 'logout' }))) return
     for (const url of pictures.values()) url.then((x) => URL.revokeObjectURL(x)).catch(() => {})
     pictures.clear()
-    Object.assign(db, { users: [], bookings: [], shops: [], branches: [], services: [], barbers: [] })
     activeUserId = null
     $('dialog').replaceChildren()
     $('header').replaceChildren()
     $('main').innerHTML = empty('Signing out…|جار تسجيل الخروج…')
-    if (!(await signout)) await syncStudio({ op: 'load' })
   }
+  if (!hosted) sessionStorage.removeItem('studio-demo-user')
   query = {}
 
   activeUserId = null

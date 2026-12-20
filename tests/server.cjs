@@ -54,6 +54,13 @@ async function run() {
     return p
   }
   async function api(payload, token = '') {
+    if (typeof token === 'object') {
+      const result = await token.request.post(root + '/api/studio', {
+        headers: { 'X-Studio-Client': 'web' },
+        data: payload,
+      })
+      return result.json()
+    }
     const resp = await fetch(root + '/api/studio', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: token },
@@ -76,6 +83,10 @@ async function run() {
     await p.fill('[name=password]', password)
     await p.click('#auth .gold')
     await p.waitForSelector('.dashboard')
+    await p.reload()
+    await p.waitForSelector('.dashboard')
+    assert.equal(await p.evaluate(() => currentRole()), role === 'owner' ? 'business_owner' : 'customer')
+    assert.equal(await p.evaluate(() => document.cookie.includes('studio-session')), false)
   }
   async function upload(p, color) {
     const buffer = await require('sharp')({
@@ -104,6 +115,8 @@ async function run() {
       else assert.equal(last, null)
     }
     await p.click('[data-do=logout]')
+    await p.waitForSelector('header .login')
+    await p.reload()
     await p.waitForSelector('header .login')
     await sign(p, role, false)
     await p.waitForSelector('aside img.ready')
@@ -177,7 +190,7 @@ async function run() {
     const c = await page()
     await sign(c, 'customer')
     await profile(c, 'customer')
-    const token = await c.evaluate(() => accessToken)
+    const token = c
     assert.equal(
       (await api({ op: 'entity', table: 'shops', id: shop.id, r: shop }, token)).code,
       'denied',
@@ -229,12 +242,9 @@ async function run() {
     assert.match(await o.innerText('main'), /customer/)
     assert.equal(await o.locator('article').count(), 2)
     await o.waitForFunction(() => document.querySelectorAll('article img.ready').length === 6)
-    const current = await api({ op: 'load' }, await o.evaluate(() => accessToken))
+    const current = await api({ op: 'load' }, o)
     const own = current.data.shops[0]
-    await api(
-      { op: 'entity', table: 'shops', id: own.id, r: { ...own, policy: 720 } },
-      await o.evaluate(() => accessToken),
-    )
+    await api({ op: 'entity', table: 'shops', id: own.id, r: { ...own, policy: 720 } }, o)
     const booked = current.data.bookings.find((b) => !b.status)
     assert.equal((await api({ op: 'cancel', id: booked.id }, token)).code, 'policy')
     assert.equal((await api({ op: 'book', id: booked.id, r: booked }, token)).code, 'policy')

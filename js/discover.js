@@ -12,7 +12,7 @@ function searchBar(home = false) {
   const any = t('Any date|أي تاريخ')
   return `<form id="search" class="search">
     <label>${icon('search', 22)}<input aria-label="${t('Search shops and services|ابحث عن صالون أو خدمة')}" name="q" placeholder="${t('Shop or service|صالون أو خدمة')}" value="${esc(v.q)}"></label>
-    <label>${icon('map-pin', 22)}<input name="area" aria-label="${t(manualLabel)}" placeholder="${t('City or area|مدينة أو منطقة')}" list="areas" value="${esc(v.area)}"><datalist id="areas">${[t('Cairo|القاهرة'), t('Dubai|دبي'), ...new Set(active('branches').map((b) => t(b.name)))].map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist></label>
+    <label>${icon('map-pin', 22)}<input name="area" aria-label="${t(manualLabel)}" placeholder="${t('City or area|مدينة أو منطقة')}" list="areas" value="${esc(v.area)}"><datalist id="areas">${[...new Set([...egyptCities.map(city => t(city)), ...active('branches').map(b => t(b.name))])].map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist></label>
     <label class="date">${icon('calendar-days', 21)}<span>${v.date ? pretty(v.date) : any}</span><input type="date" aria-label="${any}" min="${day()}" value="${v.date || ''}" name="date">${icon('chevron-down', 16)}</label>
     ${submit('Search|بحث')}</form>`
 }
@@ -63,7 +63,7 @@ function cards(list, results = false) {
         'shop/' + s.id + (branch ? '/' + branch.id : ''),
         `<img src="assets/${s.photo}.jpg" alt="" loading="lazy"><div class="info">
         <div class="row"><h3 class="identity">${avatar(s, true)}${label(s)}${s.suspended || branch?.suspended ? '<small>' + t('Temporarily unavailable|غير متاح مؤقتاً') + '</small>' : ''}</h3>${rating(s)}</div>
-        <p>${icon('map-pin', 16)} ${branches.length ? label(branches[0]) : t('Dubai|دبي')} ${branches.length > 1 ? ' +' + (branches.length - 1) : ''}</p>
+        <p>${icon('map-pin', 16)} ${branches.length ? label(branches[0]) : t('Egypt|مصر')} ${branches.length > 1 ? ' +' + (branches.length - 1) : ''}</p>
         ${branch?.address ? `<small>${esc(t(branch.address))}</small>` : ''}
         ${km != null ? `<strong class="distance">${distanceText(km)}</strong>` : ''}
         </div>`,
@@ -235,7 +235,7 @@ function dateStrip(date, path, suffix, available) {
       ? `<a ${attrs} href="#${path}/${d}${suffix}">${inner}</a>`
       : `<button type="button" ${attrs} disabled>${inner}</button>`
   }).join('')
-  return `<div class="row"><b>${pretty(date)} · ${t('Dubai time|توقيت دبي')}</b>
+  return `<div class="row"><b>${pretty(date)} · ${t('Cairo time|توقيت القاهرة')}</b>
  ${field('Jump to date|انتقل لتاريخ', 'slotDate', date, 'date', `min="${day()}" data-path="${path}"`)}</div>
  <div class="date-track">${btn('scrollDates -1', icon('arrow-left'), 'round', 'aria-label="' + t('Earlier dates|أيام سابقة') + '"')}<div class="date-strip" tabindex="0">${cells}</div>${btn('scrollDates 1', icon('arrow-right'), 'round', 'aria-label="' + t('Later dates|أيام تالية') + '"')}</div>`
 }

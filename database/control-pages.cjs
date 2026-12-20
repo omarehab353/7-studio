@@ -59,8 +59,8 @@ function dashboard({ $, t, ar, send, credentials }) {
       .replaceAll('"', '&quot;')
   const label = (x) => esc(t(x?.name || '—'))
   const date = (x) =>
-    x ? new Date(x).toLocaleString(ar ? 'ar-EG' : 'en-GB', { timeZone: 'Asia/Dubai' }) : '—'
-  const day = (ms) => new Date(ms + 14400000).toISOString().slice(0, 10)
+    x ? new Date(x).toLocaleString(ar ? 'ar-EG' : 'en-GB', { timeZone: 'Africa/Cairo' }) : '—'
+  const day = (ms) => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Africa/Cairo' })
   const today = day(Date.now())
   const sections = [
     'Overview|نظرة عامة',
@@ -105,7 +105,7 @@ function dashboard({ $, t, ar, send, credentials }) {
   const ownerOff = (s) => s.suspended || get('users', s.owner)?.suspended
   function overview() {
     const list = shops(),
-      start = day(Date.now() - (days - 1) * 86400000)
+      start = new Date(Date.parse(today) - (days - 1) * 86400000).toISOString().slice(0, 10)
     const b = d.bookings.filter((x) => x.date >= start && x.date <= today)
     const total = b.filter((x) => x.status === 1).reduce((n, x) => n + (x.price || 0), 0)
     const count = (k) => list.filter((s) => state(subscription(s)) === k).length
@@ -124,7 +124,7 @@ function dashboard({ $, t, ar, send, credentials }) {
       ['All cancelled|الملغاة', d.bookings.filter((x) => x.status === 2).length],
     ]
     const parts = [0, 1, 2, 3].map((i) => b.filter((x) => x.status === i).length)
-    return `<div class="grid">${nums.map(([key, value]) => card(t(key), '<strong>' + value + '</strong>')).join('')}</div><div class="card"><h2>${t('Visits by appointment date · Dubai|الزيارات حسب تاريخ الحجز · دبي')}</h2><div class="row">${[1, 7, 30, 365].map((n, i) => `<button data-days="${n}" class="${days === n ? 'active' : ''}">${t(['Today|اليوم', '7 days|٧ أيام', '30 days|٣٠ يوماً', '365 days|٣٦٥ يوماً'][i])}</button>`).join('')}</div><h3>${start} — ${today}</h3><strong>${b.length} ${t('bookings|حجز')}</strong><p>${t('Completed service value · known prices|قيمة الخدمات المكتملة بالأسعار المعروفة')} ${total.toFixed(2)} EGP</p>${parts.map((n, i) => `<div>${t(['Confirmed|مؤكد', 'Completed|مكتمل', 'Cancelled|ملغى', 'No-show|غياب'][i])} · ${n}<progress max="${Math.max(1, b.length)}" value="${n}"></progress></div>`).join('')}</div>`
+    return `<div class="grid">${nums.map(([key, value]) => card(t(key), '<strong>' + value + '</strong>')).join('')}</div><div class="card"><h2>${t('Visits by appointment date · Cairo|الزيارات حسب تاريخ الحجز · القاهرة')}</h2><div class="row">${[1, 7, 30, 365].map((n, i) => `<button data-days="${n}" class="${days === n ? 'active' : ''}">${t(['Today|اليوم', '7 days|٧ أيام', '30 days|٣٠ يوماً', '365 days|٣٦٥ يوماً'][i])}</button>`).join('')}</div><h3>${start} — ${today}</h3><strong>${b.length} ${t('bookings|حجز')}</strong><p>${t('Completed service value · known prices|قيمة الخدمات المكتملة بالأسعار المعروفة')} ${total.toFixed(2)} EGP</p>${parts.map((n, i) => `<div>${t(['Confirmed|مؤكد', 'Completed|مكتمل', 'Cancelled|ملغى', 'No-show|غياب'][i])} · ${n}<progress max="${Math.max(1, b.length)}" value="${n}"></progress></div>`).join('')}</div>`
   }
   const button = (action, table, id, title, extra = {}) =>
     `<button data-act="${actions.push({ action, table, id, title, ...extra }) - 1}">${t(title)}</button>`

@@ -87,10 +87,13 @@ function radiusControl() {
   )
 }
 function matchesArea(branch, area) {
-  return (
-    !area ||
-    [branch.name, branch.address].some((value) =>
-      value?.toLowerCase().includes(area.trim().toLowerCase()),
-    )
+  const normalize = (value) =>
+    (value || '').toLowerCase().trim().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه')
+  const q = normalize(area)
+  if (!q) return true
+  const city = egyptCities.find((pair) => pair.split('|').some((name) => normalize(name) === q))
+  const terms = q === 'alex' ? ['alex', 'الاسكندريه'] : city ? city.split('|').map(normalize) : [q]
+  return [branch.name, branch.address].some((value) =>
+    terms.some((term) => normalize(value).includes(term)),
   )
 }

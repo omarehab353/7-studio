@@ -29,7 +29,7 @@ Recovery requires `APP_ORIGIN` (HTTPS origin), `GMAIL_USER` and a separate `GMAI
 
 ## Working hours and controls
 
-Each barber has seven weekly working windows, optional recurring breaks, one-off blocks and an optional interval in minutes. The default interval follows the service. An end time earlier than the start represents an overnight shift. All bookings use Dubai time. A date off blocks the entire calendar date including spillover. Service durations and existing booking snapshots determine overlap checks.
+Each barber has seven weekly working windows, optional recurring breaks, one-off blocks and an optional interval in minutes. The default interval follows the service. An end time earlier than the start represents an overnight shift. All bookings use Cairo time. A date off blocks the entire calendar date including spillover. Service durations and existing booking snapshots determine overlap checks.
 
 The existing repository grows additively on writes. Optional collections include reviews, subscriptions, settings, admin sessions, private notes, login throttles and audit entries. Older records retain their IDs. Unknown registration dates remain blank. Manual subscriptions have no payment gateway. Read-only operations avoid rewriting unchanged repository contents.
 
@@ -50,14 +50,14 @@ In **Branches**, paste a Google Maps pin link and preview the location. Direct c
 - Make a booking at **The Gentlemen’s Club** or **Blade & Co.** to see it in the demo owner's calendar. Other shops represent independent owners. Choose a date more than two hours ahead to test changes and cancellation with the initial policy.
 - In **Booking calendar**, select the date and update a visit to Completed. The customer earns 50 points and the visit contributes to revenue. Cancelled bookings release their time and earn no points.
 - For a new business, register as a business owner and add a shop, branch, service and barber. Assign the service when creating or editing the barber. In Working hours, uncheck closed days, add a blocked date or time range, or uncheck an existing block to release it. Existing reservations are preserved when availability changes.
-- Listings use Dubai time (UTC+4) and EGP. The language switch changes the layout and interface labels. User-entered names stay as entered.
+- Listings use Cairo time (Africa/Cairo) and EGP. The language switch changes the layout and interface labels. User-entered names stay as entered.
 - The demo stores state under `7-studio-v2` and the language under `lang` in browser local storage. Use sample details only. Clear those keys and reload for fresh data.
 
 ## Nearby branches
 
 Choose **Find Nearby Barbershops** on Home or Explore and confirm **Use my location**. Use HTTPS or localhost when hosting. The browser controls permission. The page computes straight-line distances locally and retains only a temporary table of distances. Clear filters or reload to discard it. Search by city, neighborhood or address without sharing a location.
 
-For a local example, set a test browser's location to 30.04442, 31.23571 in Cairo. The demo includes approximate Cairo and Dubai branch locations. Owners can paste a Maps link or optionally enter coordinates. Unlocated branches remain searchable by address.
+For a local example, set a test browser's location to 30.04442, 31.23571 in Cairo. The demo includes approximate Cairo and other Egyptian branch locations. Owners can paste a Maps link or optionally enter coordinates. Unlocated branches remain searchable by address.
 
 New sample services start without prices. Owners enter a price in Services. Unpriced services show **Price unavailable** and remain bookable. Completed bookings without a recorded price are excluded from revenue. Existing stored amounts are preserved. Updating a service price does not reprice existing bookings.
 
@@ -66,7 +66,7 @@ New sample services start without prices. Owners enter a price in Services. Unpr
 
 - `js/data.js` contains the mock repository, demo records, scheduling, cancellation and points rules. The other scripts provide shared rendering, discovery, booking, account and management views. Hash routes allow navigation without server rewriting.
 - The local account verifier and role guards are for demonstration. Guest, customer and business owner routes are separated in the browser. The active identity stays in memory and is cleared on logout or reload. All demo records are local to this browser. There is no barber login. Google sign-in and email recovery are available only on configured server deployments.
-- The server API in `database/service.cjs` enforces account roles and ownership and derives prices, appointment durations and rewards. Passwords are verified using PBKDF2. Session tokens are memory-only on the client, expire after 24 hours on the server and are revoked on logout. Public results omit private profiles and bookings.
+- The server API in `database/service.cjs` enforces account roles and ownership and derives prices, appointment durations and rewards. Passwords are verified using PBKDF2. Browser sessions use host-only HttpOnly cookies (Secure on Vercel) with a rolling one-year lifetime. Logout revokes the current session. Password reset revokes every session for the account. Public results omit private profiles and bookings.
 
 ## Browser checks
 

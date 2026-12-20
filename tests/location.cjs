@@ -42,12 +42,12 @@ const url = require('node:url').pathToFileURL(require('node:path').resolve('inde
       distances,
       distances.slice().sort((a, b) => a - b),
     )
-    assert.equal(distances.length, 7)
+    assert.equal(distances.length, 8)
     for (const [radius, n] of [
       [1, 2],
-      [5, 3],
-      [10, 6],
-      [20, 7],
+      [5, 4],
+      [10, 7],
+      [20, 8],
     ]) {
       await p.selectOption('[name=radius]', String(radius))
       assert.equal(await p.locator('.distance').count(), n)
@@ -78,7 +78,7 @@ const url = require('node:url').pathToFileURL(require('node:path').resolve('inde
     )
     await click('dialog .gold')
     await p.reload()
-    await enterBranches()
+    await p.waitForSelector('aside a[href="#owner/branches"]')
     await p.locator('.panel').filter({ hasText: 'Test Branch' }).locator('[data-do^=edit]').click()
     assert.equal(await p.inputValue('[name=address]'), 'West Cairo')
     assert.equal(await p.inputValue('[name=latitude]'), '30.0444')
@@ -104,6 +104,18 @@ const url = require('node:url').pathToFileURL(require('node:path').resolve('inde
     await p.waitForSelector('dialog [role=alert]')
     assert.match(await p.innerText('dialog'), /denied/)
     await click('[data-do=manual]')
+    assert(
+      await p.evaluate(() =>
+        ['Cairo', 'Alexandria', 'Ismailia'].every((city) =>
+          [...document.querySelectorAll('#areas option')].some((o) => o.value === city),
+        ),
+      ),
+    )
+    for (const city of ['Ismailia', 'الاسماعيلية', 'Alex', 'الإسكندرية']) {
+      await p.fill('[name=area]', city)
+      await click('.search button')
+      assert((await p.locator('.card').count()) > 0)
+    }
     await p.fill('[name=area]', 'Zamalek')
     await click('.search button')
     assert.equal(await p.locator('.card').count(), 1)
@@ -114,7 +126,9 @@ const url = require('node:url').pathToFileURL(require('node:path').resolve('inde
     await click('[data-do=manual]')
     await p.fill('[name=area]', 'القاهرة')
     await click('.search button')
-    assert.equal(await p.locator('.card').count(), 8)
+    // The English-only West Cairo branch must also match the Arabic query.
+    assert.equal(await p.locator('.card').count(), 9)
+    assert.match(await p.innerText('main'), /Test Branch/)
     assert.deepEqual(errors, [])
     console.log('Permission denial, unavailable location and manual search passed')
     const ids = await p.evaluate(() => {

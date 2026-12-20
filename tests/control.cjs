@@ -1,6 +1,13 @@
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
 const { chromium } = require('playwright')
+const { cairoDay, cairoInstant } = require('../js/rules.js')
+const strict = require('node:assert/strict')
+strict.equal(cairoDay(Date.parse('2026-01-01T21:30:00Z')), '2026-01-01')
+strict.equal(cairoDay(Date.parse('2026-07-01T21:30:00Z')), '2026-07-02')
+strict.equal(cairoInstant('2026-01-01', 600), Date.parse('2026-01-01T08:00:00Z'))
+strict.equal(cairoInstant('2026-07-01', 600), Date.parse('2026-07-01T07:00:00Z'))
+strict.ok(Number.isNaN(cairoInstant('2026-04-24', 30)))
 const { availableTimes } = require('../js/rules.js')
 for (const name of [
   'DATABASE_URL',

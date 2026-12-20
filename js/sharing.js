@@ -82,7 +82,7 @@ async function resolveBranch(value) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(accessToken ? { Authorization: accessToken } : {}),
+        'X-Studio-Client': 'web',
       },
       body: JSON.stringify({ url: value }),
       signal: AbortSignal.timeout(15000),

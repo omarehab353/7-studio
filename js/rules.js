@@ -43,8 +43,34 @@ function migrateSlugs(shops) {
     s.slug = base + '-' + s.code
   }
 }
+const cairoClock = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Africa/Cairo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+})
+function cairoWall(ms) {
+  return Date.parse(cairoClock.format(ms).replace(' ', 'T') + 'Z')
+}
+function cairoDay(ms = Date.now()) {
+  return new Date(cairoWall(ms)).toISOString().slice(0, 10)
+}
+// Compare wall-clock dates for recurring schedules. Reject skipped spring hours.
+function cairoInstant(date, minutes) {
+  const wall = Date.parse(date + 'T00:00:00Z') + minutes * 60000
+  if (!Number.isFinite(wall)) return NaN
+  const guess = wall - (cairoWall(wall) - wall)
+  if (cairoWall(guess) === wall) return guess
+  const earlier = wall - 86400000
+  const alt = wall - (cairoWall(earlier) - earlier)
+  return cairoWall(alt) === wall ? alt : NaN
+}
 function availableTimes(barber, service, date, ignore, bookings) {
-  const start = Date.parse(date + 'T00:00:00+04:00')
+  const start = Date.parse(date + 'T00:00:00Z')
   if (
     !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
     !Number.isFinite(start) ||
@@ -62,7 +88,7 @@ function availableTimes(barber, service, date, ignore, bookings) {
     step = barber.interval || duration
   if (!Number.isInteger(step) || step < 1) return []
   const busy = []
-  const offset = (d) => (Date.parse(d + 'T00:00:00+04:00') - start) / 60000
+  const offset = (d) => (Date.parse(d + 'T00:00:00Z') - start) / 60000
   for (const block of barber.blocks) {
     const base = offset(block.date)
     busy.push([base + block.start, base + block.end])
@@ -89,10 +115,15 @@ function availableTimes(barber, service, date, ignore, bookings) {
     const from = shift * 1440 + h[0],
       to = shift * 1440 + h[1] + (h[1] < h[0] ? 1440 : 0)
     for (let m = from; m + duration <= to && m < 1440; m += step) {
-      if (m >= 0 && start + m * 60000 > Date.now() && !busy.some(([a, b]) => m < b && m + duration > a))
+      if (
+        m >= 0 &&
+        cairoInstant(date, m) > Date.now() &&
+        !busy.some(([a, b]) => m < b && m + duration > a)
+      )
         result.add(m)
     }
   }
   return [...result].sort((a, b) => a - b)
 }
-if (typeof module !== 'undefined') module.exports = { checks, migrateSlugs, renameSlug, availableTimes }
+if (typeof module !== 'undefined')
+  module.exports = { cairoDay, cairoInstant, checks, migrateSlugs, renameSlug, availableTimes }

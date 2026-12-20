@@ -1,7 +1,15 @@
 const { randomUUID: uid, randomBytes, createHash, pbkdf2, timingSafeEqual } = require('node:crypto')
 const { promisify } = require('node:util')
 const { transaction, media } = require('./store.cjs')
-const { checks, availableTimes, renameSlug, migrateSlugs } = require('../js/rules.js')
+const {
+  cairoInstant,
+  cairoDay,
+  checks,
+  availableTimes,
+  renameSlug,
+  migrateSlugs,
+} = require('../js/rules.js')
+const { browserSession, lifetime } = require('./session.cjs')
 const identity = require('./identity.cjs')
 const digest = (value) => createHash('sha256').update(value).digest('hex')
 function check(ok, code = 'invalid') {
@@ -202,11 +210,7 @@ function booking(d, u, { id, op, r, status }) {
   }
   check(u.role === 'customer' && (!b || b.user === u.id), 'denied')
   if (b) {
-    check(
-      Date.parse(b.date + 'T00:00:00+04:00') + b.time * 60000 - Date.now() >
-        by(d.shops, b.shop).policy * 3600000,
-      'policy',
-    )
+    check(cairoInstant(b.date, b.time) - Date.now() > by(d.shops, b.shop).policy * 3600000, 'policy')
     if (op === 'cancel') {
       b.status = 2
       return
@@ -287,7 +291,10 @@ module.exports = async (req, res) => {
   try {
     check(req.is('application/json'))
     const { op, r = {}, image, id } = req.body
-    const hash = digest(req.get('authorization') || '')
+    const client = browserSession(req)
+    check(client.allowed, 'denied')
+    const hash = digest(client.value)
+    let renew = false
     if (op === 'googleNonce') return res.json(await identity.challenge())
     if (op === 'forgot') {
       check(identity.features().reset, 'mail')
@@ -382,9 +389,27 @@ module.exports = async (req, res) => {
           check(u.role === r.role, 'role')
         }
         check(!u.suspended, 'closed')
-        d.sessions.push({ hash: digest(token), user: u.id, until: Date.now() + 86400000 })
+        d.sessions = d.sessions.filter((s) => s.until > Date.now() && s.hash !== hash)
+        d.sessions.push({
+          hash: digest(token),
+          user: u.id,
+          until: Date.now() + (client.browser ? lifetime : 86400000),
+        })
       } else if (op === 'logout') d.sessions = d.sessions.filter((s) => s.hash !== hash)
-      else if (req.get('authorization')) u = authorize(d, hash)
+      else if (client.value) {
+        if (client.browser && op === 'load') {
+          d.sessions = d.sessions.filter((s) => s.until > Date.now())
+          const session = d.sessions.find((s) => s.hash === hash)
+          const person = session && by(d.users, session.user)
+          if (person && !person.suspended) {
+            u = person
+            if (session.until < Date.now() + lifetime - 86400000) {
+              session.until = Date.now() + lifetime
+              renew = true
+            }
+          }
+        } else u = authorize(d, hash)
+      }
       if (op === 'picture') {
         const scope = view(d, u)
         check(
@@ -440,7 +465,7 @@ module.exports = async (req, res) => {
           u.rewards.push({
             cost,
             i: id,
-            date: new Date(Date.now() + 14400000).toISOString().slice(0, 10),
+            date: cairoDay(),
           })
         } else booking(d, u, req.body)
         if (image !== undefined) {
@@ -458,6 +483,11 @@ module.exports = async (req, res) => {
     staged = null
     if (removed) await media('delete', removed).catch(() => {})
     if (op === 'picture') return res.type('webp').send(await media('get', id))
+    if (client.browser) {
+      if (op === 'logout') client.clear(res)
+      else if (result.token || renew) client.issue(res, result.token || client.value)
+      delete result.token
+    }
     res.json(result)
   } catch (e) {
     if (staged) await media('delete', staged).catch(() => {})

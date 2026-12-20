@@ -32,7 +32,9 @@ app.post('/api/maps/resolve', async (req, res) => {
     if (!key && !free) return point ? res.json(target) : fail('key')
     if (mode === 'demo') return point ? res.json(target) : fail('key')
     const { digest, limit } = require('./database/identity.cjs')
-    const hash = digest(req.get('authorization') || '')
+    const client = require('./database/session.cjs').browserSession(req)
+    if (!client.allowed) return fail('owner')
+    const hash = digest(client.value)
     const allowed = await require('./database/store.cjs').transaction((d) => {
       const session = d.sessions.find((s) => s.hash === hash && s.until > Date.now())
       if (!session || !d.users.some((u) => u.id === session.user && u.role === 'business_owner'))

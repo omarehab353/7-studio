@@ -98,6 +98,9 @@ const url = require('node:url').pathToFileURL(require('node:path').resolve('inde
         await p.waitForSelector('.dashboard')
         assert.equal(await p.evaluate(() => currentRole()), role)
         await p.reload()
+        assert.equal(await p.evaluate(() => currentRole()), role)
+        await click('[data-do=logout]')
+        await p.reload()
         assert.equal(await p.evaluate(() => currentRole()), 'guest')
       }
       const demo = async (prefix) => {

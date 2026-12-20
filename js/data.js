@@ -1,12 +1,12 @@
-// Local demo repository. Times are minutes after midnight, Dubai time.
+// Local demo repository. Times are minutes after midnight, Cairo time.
 const uid = () => crypto.randomUUID()
-const now = () => new Date(Date.now() + 4 * 3600000)
+const now = () => new Date(cairoDay())
 function day(offset = 0) {
   const date = now()
   date.setUTCDate(date.getUTCDate() + offset)
   return date.toISOString().slice(0, 10)
 }
-const timestamp = (date, time) => Date.parse(date + 'T00:00:00+04:00') + time * 60000
+const timestamp = cairoInstant
 const clock = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')
 const minutes = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3))
 const schedule = () => Array.from({ length: 7 }, () => [600, 1260])
@@ -29,7 +29,7 @@ function seed() {
       id: 'guest',
       role: 'customer',
       name: 'Omar Ali',
-      phone: '+971 50 555 0132',
+      phone: '01000000132',
       email: 'omar@example.com',
       favorites: [],
       rewards: [],
@@ -40,21 +40,12 @@ function seed() {
       role: 'customer',
       name: 'Rami Karim',
       email: 'rami@example.com',
-      phone: '+971 50 555 0123',
+      phone: '01000000123',
       favorites: [],
       rewards: [],
     },
   ]
-  const areas = [
-    'Dubai Marina|دبي مارينا',
-    'Downtown Dubai|وسط مدينة دبي',
-    'Jumeirah|جميرا',
-    'Business Bay|الخليج التجاري',
-    'Al Barsha|البرشاء',
-    'Dubai Hills|دبي هيلز',
-    'City Walk|سيتي ووك',
-    'JBR|جميرا بيتش ريزيدنس',
-  ]
+
   const names = [
     'Adam Cole',
     'Zain Malik',
@@ -95,7 +86,7 @@ function seed() {
     services.push(...list)
     for (let j = 0; j < (i === 0 ? 2 : 1); j++) {
       const branch = shop + 'b' + j
-      branches.push({ id: branch, shop, name: j ? 'Palm Jumeirah|نخلة جميرا' : areas[i] })
+      branches.push({ id: branch, shop, name: branchSites[j ? 8 : i][0] })
       for (let k = 0; k < 3; k++) {
         const hours = schedule()
         if (k) hours[k] = null
@@ -145,16 +136,54 @@ function appointment(user, barber, service, date, time, status = 0) {
   }
 }
 // Approximate demo addresses. Only branch locations belong in the repository.
+const egyptCities = [
+  'Cairo|القاهرة',
+  'Alexandria|الإسكندرية',
+  'Ismailia|الإسماعيلية',
+  'Giza|الجيزة',
+  'Port Said|بورسعيد',
+  'Suez|السويس',
+  'Mansoura|المنصورة',
+  'Tanta|طنطا',
+  'Zagazig|الزقازيق',
+  'New Cairo|القاهرة الجديدة',
+  '6th of October City|السادس من أكتوبر',
+  'Sheikh Zayed|الشيخ زايد',
+  'Obour|العبور',
+  'Shorouk|الشروق',
+  '10th of Ramadan|العاشر من رمضان',
+  'Damietta|دمياط',
+  'Damanhur|دمنهور',
+  'Kafr El Sheikh|كفر الشيخ',
+  'Banha|بنها',
+  'Shibin El Kom|شبين الكوم',
+  'El Mahalla El Kubra|المحلة الكبرى',
+  'Fayoum|الفيوم',
+  'Beni Suef|بني سويف',
+  'Minya|المنيا',
+  'Assiut|أسيوط',
+  'Sohag|سوهاج',
+  'Qena|قنا',
+  'Luxor|الأقصر',
+  'Aswan|أسوان',
+  'Hurghada|الغردقة',
+  'Sharm El Sheikh|شرم الشيخ',
+  'Marsa Matruh|مرسى مطروح',
+  'El Arish|العريش',
+  'Dahab|دهب',
+  'Kharga|الخارجة',
+  'El Tor|الطور',
+]
 const branchSites = [
-  ['Marina Walk, Dubai|ممشى المارينا، دبي', 25.081, 55.141],
-  ['Sheikh Mohammed Boulevard, Dubai|بوليفارد الشيخ محمد، دبي', 25.195, 55.273],
-  ['Jumeirah Road, Dubai|شارع جميرا، دبي', 25.208, 55.248],
-  ['Bay Square, Dubai|باي سكوير، دبي', 25.187, 55.281],
-  ['Al Barsha 1, Dubai|البرشاء ١، دبي', 25.112, 55.201],
-  ['Dubai Hills Mall, Dubai|دبي هيلز مول، دبي', 25.102, 55.239],
-  ['Al Wasl Road, Dubai|شارع الوصل، دبي', 25.207, 55.263],
-  ['The Walk, Dubai|الممشى، دبي', 25.078, 55.133],
-  ['Palm West Beach, Dubai|شاطئ النخلة الغربي، دبي', 25.11, 55.139],
+  ['Smouha, Alexandria|سموحة، الإسكندرية', 31.216, 29.946],
+  ['El Thalathini Street, Ismailia|شارع الثلاثيني، الإسماعيلية', 30.596, 32.272],
+  ['Dokki, Giza|الدقي، الجيزة', 30.038, 31.212],
+  ['El Gomhoria Street, Mansoura|شارع الجمهورية، المنصورة', 31.043, 31.376],
+  ['El Geish Street, Tanta|شارع الجيش، طنطا', 30.789, 31.001],
+  ['El Tarh Street, Port Said|شارع طرح البحر، بورسعيد', 31.27, 32.3],
+  ['Corniche, Suez|الكورنيش، السويس', 29.967, 32.55],
+  ['El Mamsha, Hurghada|الممشى، الغردقة', 27.18, 33.823],
+  ['Stanley, Alexandria|ستانلي، الإسكندرية', 31.234, 29.95],
 ]
 const cairoSites = [
   ['Downtown Cairo|وسط البلد', 'Talaat Harb St, Cairo|شارع طلعت حرب، القاهرة', 30.047, 31.238],
@@ -169,16 +198,40 @@ const cairoSites = [
 const storageKey = '7-studio-v2'
 function loadRepository() {
   const current = localStorage.getItem(storageKey)
-  if (current) return JSON.parse(current)
-  const legacy = JSON.parse(localStorage.getItem('trimly-v1'))
+  const legacy = JSON.parse(current || localStorage.getItem('trimly-v1'))
   const template = seed()
   const data = legacy || template
-  branchSites.forEach(([address, latitude, longitude], i) => {
+  // Match only original sample fields, preserving edits and booking identifiers.
+  const fingerprint = (s) =>
+    [...(s || '')].reduce((a, x) => (Math.imul(a, 31) + x.charCodeAt(0)) >>> 0, 0)
+  const originalNames = [
+    3950873026, 839988305, 2429750846, 2222561944, 114717914, 3503498129, 2917881496, 585668594,
+    2944134863,
+  ]
+  const originalAddresses = [
+    2228862427, 2502251785, 3270469207, 712041453, 3180234762, 2869954300, 2995128617, 840646908,
+    109245304,
+  ]
+  branchSites.forEach(([name, latitude, longitude], i) => {
+    const address = name
     const id = i === 8 ? 's0b1' : 's' + i + 'b0'
     const branch = data.branches.find((b) => b.id === id)
-    if (branch && branch.name === template.branches.find((b) => b.id === id).name)
+    if (!branch) return
+    if (fingerprint(branch.name) === originalNames[i]) branch.name = name
+    if (
+      !legacy ||
+      (!current && !branch.address && branch.name === name) ||
+      fingerprint(branch.address) === originalAddresses[i]
+    )
       Object.assign(branch, { address, latitude, longitude })
   })
+  for (const person of data.users) {
+    if ([76097624, 76097594].includes(fingerprint(person.phone))) {
+      const sample = template.users.find((u) => u.id === person.id)
+      if (sample) person.phone = sample.phone
+    }
+  }
+  if (current) return data
   cairoSites.forEach(([name, address, latitude, longitude], i) => {
     const shop = 's' + i,
       id = shop + 'cairo'

@@ -1,6 +1,12 @@
+const accountEvents =
+  hosted && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('studio-account') : null
+if (accountEvents) accountEvents.onmessage = () => location.reload()
+if (hosted)
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) location.reload()
+  })
 let providers = {}
-let accessToken = '',
-  saving = false
+let saving = false
 const messages = {
   closed: 'Temporarily unavailable. Contact support for help.|الخدمة غير متاحة مؤقتاً. تواصل مع الدعم.',
   google:
@@ -29,7 +35,7 @@ function requestStudio(payload) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      ...(accessToken ? { Authorization: accessToken } : {}),
+      'X-Studio-Client': 'web',
     },
     body: JSON.stringify(payload),
   })
@@ -39,10 +45,9 @@ async function syncStudio(payload) {
   saving = true
   try {
     const response = await requestStudio(payload)
-    const { data, token, user, code, features } = await response.json()
+    const { data, user, code, features } = await response.json()
     if (!response.ok) {
       if (['slot', 'changed', 'policy', 'denied'].includes(code)) {
-        if (code === 'denied') accessToken = ''
         const latest = await (await requestStudio({ op: 'load' })).json()
         if (latest.data) {
           Object.assign(db, latest.data)
@@ -54,9 +59,10 @@ async function syncStudio(payload) {
       return false
     }
     if (features) providers = features
-    if (token) accessToken = token
     Object.assign(db, data)
     activeUserId = user || null
+    if (['login', 'register', 'google', 'logout'].includes(payload.op))
+      accountEvents?.postMessage('refresh')
     return true
   } catch {
     error(messages.server)

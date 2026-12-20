@@ -50,8 +50,8 @@ const pretty = (d) =>
     day: 'numeric',
     year: 'numeric',
   })
-// The active identity is deliberately scoped to this page load.
-let activeUserId = null
+// Production identity comes exclusively from the server.
+let activeUserId = hosted ? null : sessionStorage.getItem('studio-demo-user')
 let pendingBooking = sessionStorage.getItem('pendingBooking') || ''
 function setPending(path) {
   pendingBooking = path
