@@ -128,10 +128,11 @@ async function run() {
     try {
       assert.equal((await resolve(linked.token)).code, 'owner')
       assert.deepEqual(await resolve(owner.token), { latitude: 30, longitude: 31, address: 'Cairo' })
-      process.env.GEOAPIFY_API_KEY = 'isolated-geocoder'
+      process.env.GEOAPIFY_API_KEY = 'isolated-geocoder\r\n'
       global.fetch = async (address) => {
         const request = new URL(address)
         assert.equal(request.hostname, 'api.geoapify.com')
+        assert.equal(request.searchParams.get('apiKey'), 'isolated-geocoder')
         assert.equal(request.searchParams.get('text'), 'Cairo')
         return Response.json({
           results: [

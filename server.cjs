@@ -27,7 +27,7 @@ app.post('/api/maps/resolve', async (req, res) => {
     if (target.short) return fail('expand')
     const key = process.env.GOOGLE_MAPS_API_KEY
     const point = target.latitude != null
-    const free = process.env.GEOAPIFY_API_KEY
+    const free = process.env.GEOAPIFY_API_KEY?.trim()
     if (free && target.placeId) return fail('pin')
     if (!key && !free) return point ? res.json(target) : fail('key')
     if (mode === 'demo') return point ? res.json(target) : fail('key')
