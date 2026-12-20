@@ -62,7 +62,8 @@ const mapMessages = {
   invalid: 'Paste a valid Google Maps location link.|أدخل رابط موقع صالح من خرائط جوجل.',
   expand:
     'Start the Maps server or paste an expanded pin link with coordinates.|شغّل خادم الخرائط أو الصق رابط دبوس كاملًا بالإحداثيات.',
-  key: 'This address needs the Google Geocoding API key on the server. You can also paste a pin link.|يتطلب العنوان مفتاح Google Geocoding API على الخادم. يمكنك لصق رابط دبوس بدلاً منه.',
+  key: 'Address lookup unavailable. Paste a Google Maps pin instead.|البحث بالعنوان غير متاح. استخدم رابط دبوس من خرائط جوجل.',
+  pin: 'This link contains only a Google place ID. Paste a coordinate pin or search by address.|الرابط يحتوي على معرّف مكان فقط. استخدم رابط إحداثيات أو ابحث بالعنوان.',
   ambiguous: 'No exact match. Share a specific pin instead.|لم يتم تحديد الموقع بدقة. شارك دبوسًا محددًا.',
 }
 async function resolveBranch(value) {
@@ -106,6 +107,9 @@ function mapFields(r) {
     ) +
     (providers.maps ? btn('addressPin', t('Find address on map|تحديد العنوان على الخريطة')) : '') +
     btn('previewMap', t('Preview location|معاينة الموقع')) +
+    (providers.geoapify
+      ? '<small><a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Powered by Geoapify</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></small>'
+      : '') +
     '<div id="mapPreview" aria-live="polite"></div>'
   )
 }

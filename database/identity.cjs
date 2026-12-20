@@ -10,7 +10,8 @@ const mailReady = () =>
 const features = () => ({
   google: clientId(),
   reset: mailReady(),
-  maps: !!process.env.GOOGLE_MAPS_API_KEY,
+  maps: Boolean(process.env.GEOAPIFY_API_KEY || process.env.GOOGLE_MAPS_API_KEY),
+  geoapify: Boolean(process.env.GEOAPIFY_API_KEY),
 })
 function ensure(ok, reason) {
   if (!ok) throw Object.assign(Error(reason), { reason })

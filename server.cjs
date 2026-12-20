@@ -26,7 +26,9 @@ app.post('/api/maps/resolve', async (req, res) => {
     if (target.short) return fail('expand')
     const key = process.env.GOOGLE_MAPS_API_KEY
     const point = target.latitude != null
-    if (!key) return point ? res.json(target) : fail('key')
+    const free = process.env.GEOAPIFY_API_KEY
+    if (free && target.placeId) return fail('pin')
+    if (!key && !free) return point ? res.json(target) : fail('key')
     if (mode === 'demo') return point ? res.json(target) : fail('key')
     const { digest, limit } = require('./database/identity.cjs')
     const hash = digest(req.get('authorization') || '')
@@ -38,6 +40,34 @@ app.post('/api/maps/resolve', async (req, res) => {
       return 'ok'
     })
     if (allowed !== 'ok') return point ? res.json(target) : fail(allowed)
+    if (free) {
+      const params = new URLSearchParams({
+        apiKey: free,
+        format: 'json',
+        limit: '2',
+        ...(point ? { lat: target.latitude, lon: target.longitude } : { text: target.query }),
+      })
+      const response = await fetch(
+        'https://api.geoapify.com/v1/geocode/' + (point ? 'reverse' : 'search') + '?' + params,
+        { signal: AbortSignal.timeout(7000) },
+      )
+      if (!response.ok) return point ? res.json(target) : fail(response.status === 429 ? 'quota' : 'key')
+      const { results } = await response.json()
+      const [first, second] = results || []
+      if (point) return res.json({ ...target, address: first?.formatted })
+      if (
+        !first ||
+        !Number.isFinite(first.lat) ||
+        !Number.isFinite(first.lon) ||
+        Math.abs(first.lat) > 90 ||
+        Math.abs(first.lon) > 180 ||
+        ['country', 'state', 'county', 'city', 'postcode'].includes(first.result_type) ||
+        (first.rank?.confidence ?? 0) < 0.6 ||
+        (second && second.rank?.confidence >= first.rank.confidence - 0.05)
+      )
+        return fail('ambiguous')
+      return res.json({ latitude: first.lat, longitude: first.lon, address: first.formatted })
+    }
     const params = new URLSearchParams({
       key,
       ...(point

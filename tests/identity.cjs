@@ -102,6 +102,7 @@ async function run() {
       (await post('login', { email: 'owner@example.org', role: 'business_owner', password })).code,
       'login',
     )
+    delete process.env.GEOAPIFY_API_KEY
     process.env.GOOGLE_MAPS_API_KEY = 'isolated-test'
     const realFetch = global.fetch
     const resolve = async (token) =>
@@ -127,7 +128,22 @@ async function run() {
     try {
       assert.equal((await resolve(linked.token)).code, 'owner')
       assert.deepEqual(await resolve(owner.token), { latitude: 30, longitude: 31, address: 'Cairo' })
-      for (let i = 0; i < 9; i++) await resolve(owner.token)
+      process.env.GEOAPIFY_API_KEY = 'isolated-geocoder'
+      global.fetch = async (address) => {
+        const request = new URL(address)
+        assert.equal(request.hostname, 'api.geoapify.com')
+        assert.equal(request.searchParams.get('text'), 'Cairo')
+        return Response.json({
+          results: [
+            { formatted: 'Cairo', result_type: 'building', lat: 30, lon: 31, rank: { confidence: 1 } },
+          ],
+        })
+      }
+      assert.deepEqual(await resolve(owner.token), { latitude: 30, longitude: 31, address: 'Cairo' })
+      global.fetch = async () =>
+        Response.json({ results: [{ result_type: 'city', lat: 30, lon: 31, rank: { confidence: 1 } }] })
+      assert.equal((await resolve(owner.token)).code, 'ambiguous')
+      for (let i = 0; i < 7; i++) await resolve(owner.token)
       assert.equal((await resolve(owner.token)).code, 'quota')
     } finally {
       global.fetch = realFetch
