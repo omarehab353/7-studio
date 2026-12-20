@@ -2,7 +2,7 @@
 async function checkStorage() {
   if (require('../database/config.cjs').storageMode(process.env, true) !== 'cloud') return
   const db = new (require('pg').Client)({
-    connectionString: process.env.DATABASE_URL,
+    connectionString: require('../database/connection.cjs')(),
     connectionTimeoutMillis: 10000,
     query_timeout: 10000,
   })
@@ -22,12 +22,16 @@ async function checkStorage() {
     await db.end().catch(() => {})
   }
   try {
-    await require('@vercel/blob').list({ prefix: 'pictures/', limit: 1, token: process.env.BLOB_READ_WRITE_TOKEN })
+    await require('@vercel/blob').list({
+      prefix: 'pictures/',
+      limit: 1,
+      token: process.env.BLOB_READ_WRITE_TOKEN,
+    })
   } catch {
     throw Error('Check the private Blob store connection and BLOB_READ_WRITE_TOKEN.')
   }
 }
-checkStorage().catch(error => {
+checkStorage().catch((error) => {
   console.error(error.message)
   process.exitCode = 1
 })

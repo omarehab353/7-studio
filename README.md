@@ -2,6 +2,15 @@
 
 Use Node 24. Run `npm ci` and `npm start` and open [7 STUDIO](http://127.0.0.1:3000). Express creates a private local SQLite repository and separate image files under the ignored `.studio/` directory. Back up both together. New server installations start empty. Register a business owner to create the first shop.
 
+## Deployment checks
+
+The Vercel project uses separate Neon and private Blob resources for Preview and Production. The resource names are `studio7-preview` and `studio7-production` respectively. Do not connect a preview deployment to production storage. The application uses its own email and password authentication. The database connection and Blob token are server-only.
+
+- Apply the idempotent migration with `vercel env run -e preview -- node scripts/migrate.cjs` and repeat for production after verifying the target.
+- Verify private storage with `vercel env run -e preview -- node scripts/check-blob.cjs`. It creates and removes a unique test image.
+- Only on an **empty staging database**, run `vercel env run -e preview -- node tests/server.cjs --cloud-test`. This starts Express locally with the linked services, runs browser tests and removes the records created by that run. The default `npm test` uses isolated local data.
+- Preview branch protection stays enabled. The Vercel build checks PostgreSQL access and Blob listing before publishing the site.
+
 ## Hosting and upgrades
 
 1. Use Node 24. Leave `STUDIO_STORAGE` unset during setup. Express uses SQLite and files on this computer. Vercel serves the browser demo and disables the account API until cloud mode is selected. Individual credentials alone do not enable shared storage.

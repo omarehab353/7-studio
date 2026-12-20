@@ -203,19 +203,16 @@ actions.demo = (role) => {
 actions.logout = async () => {
   if (hosted) {
     if (saving) return
-    const signout = requestStudio({ op: 'logout' }).catch(() => notice(messages.server))
+    const signout = syncStudio({ op: 'logout' })
     accessToken = ''
     for (const url of pictures.values()) url.then((x) => URL.revokeObjectURL(x)).catch(() => {})
     pictures.clear()
     Object.assign(db, { users: [], bookings: [], shops: [], branches: [], services: [], barbers: [] })
     activeUserId = null
     $('dialog').replaceChildren()
-    go('home')
-    saving = true
-    await signout
-    saving = false
-    await syncStudio({ op: 'load' })
-    render()
+    $('header').replaceChildren()
+    $('main').innerHTML = empty('Signing out…|جار تسجيل الخروج…')
+    if (!(await signout)) await syncStudio({ op: 'load' })
   }
   query = {}
 

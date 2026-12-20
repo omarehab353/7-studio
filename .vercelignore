@@ -1,0 +1,12 @@
+.env*
+.cache/
+.studio/
+samples/
+public/
+node_modules/
+dist/
+tests/
+*.log
+*.pem
+*.key
+secrets/

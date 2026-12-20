@@ -2,9 +2,23 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const { chromium } = require('playwright')
-for (const name of ['DATABASE_URL', 'BLOB_READ_WRITE_TOKEN', 'VERCEL', 'STUDIO_STORAGE', 'STUDIO_LOCAL_ONLY'])
-  delete process.env[name]
-process.env.STUDIO_DIRECTORY = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'studio-test-'))
+const cloud = process.argv.includes('--cloud-test')
+const suffix = cloud ? '-' + require('crypto').randomUUID() : ''
+const emailFor = (role) => role + suffix + '@example.org'
+if (cloud) {
+  assert(process.env.DATABASE_URL && process.env.BLOB_READ_WRITE_TOKEN)
+  process.env.STUDIO_STORAGE = 'cloud'
+} else {
+  for (const name of [
+    'DATABASE_URL',
+    'BLOB_READ_WRITE_TOKEN',
+    'VERCEL',
+    'STUDIO_STORAGE',
+    'STUDIO_LOCAL_ONLY',
+  ])
+    delete process.env[name]
+  process.env.STUDIO_DIRECTORY = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'studio-test-'))
+}
 const app = require('../server.cjs')
 const { migrateSlugs, renameSlug } = require('../js/rules.js')
 const legacy = [
@@ -19,6 +33,12 @@ assert.notEqual(legacy[0].slug, legacy[1].slug)
 assert.deepEqual(legacy[0].aliases, ['elite'])
 assert(!renameSlug(legacy, legacy[0], 'Bad URL'))
 async function run() {
+  if (cloud) {
+    const empty = await require('../database/store.cjs').transaction(
+      (d) => !d.shops.length && !d.users.length,
+    )
+    assert(empty, 'Cloud test requires an unused staging database')
+  }
   const server = app.listen(0, '127.0.0.1')
   await require('node:events').once(server, 'listening')
   const root = 'http://127.0.0.1:' + server.address().port
@@ -26,7 +46,7 @@ async function run() {
   const errors = []
   const page = async () => {
     const p = await browser.newPage({ viewport: { width: 390, height: 840 } })
-    p.setDefaultTimeout(4500)
+    p.setDefaultTimeout(cloud ? 30000 : 4500)
     p.on('pageerror', (e) => errors.push(e.message))
     p.on('response', (r) => {
       if (r.status() >= 400) r.json().then((data) => console.log(data.code))
@@ -52,7 +72,7 @@ async function run() {
       assert(await p.isDisabled('#auth .gold'))
       await p.fill('[name=confirmPassword]', password)
     }
-    await p.fill('[name=email]', role + '@example.org')
+    await p.fill('[name=email]', emailFor(role))
     await p.fill('[name=password]', password)
     await p.click('#auth .gold')
     await p.waitForSelector('.dashboard')
@@ -136,7 +156,7 @@ async function run() {
       op: 'register',
       r: {
         name: 'Other',
-        email: 'other@example.org',
+        email: emailFor('other'),
         phone: '01001111223',
         password,
         businessName: 'Other',
@@ -220,6 +240,28 @@ async function run() {
   } finally {
     await browser.close()
     server.close()
+    if (cloud) {
+      const { transaction, media } = require('../database/store.cjs')
+      const images = await transaction((d) => {
+        const emails = ['owner', 'customer', 'other'].map(emailFor)
+        const created = d.users.filter((u) => emails.includes(u.email))
+        const ids = created.map((u) => u.id)
+        const shops = d.shops.filter((s) => ids.includes(s.owner))
+        const branches = d.branches.filter((b) => shops.some((s) => s.id === b.shop))
+        const barbers = d.barbers.filter((p) => branches.some((b) => b.id === p.branch))
+        assert(d.bookings.every((b) => ids.includes(b.user) === shops.some((s) => s.id === b.shop)))
+        d.users = d.users.filter((u) => !ids.includes(u.id))
+        d.sessions = d.sessions.filter((s) => !ids.includes(s.user))
+        d.bookings = d.bookings.filter((b) => !ids.includes(b.user))
+        d.services = d.services.filter((v) => !shops.some((s) => s.id === v.shop))
+        d.shops = d.shops.filter((s) => !shops.includes(s))
+        d.branches = d.branches.filter((b) => !branches.includes(b))
+        d.barbers = d.barbers.filter((p) => !barbers.includes(p))
+        return [...created, ...shops, ...barbers].map((r) => r.image).filter(Boolean)
+      })
+      for (const image of images) await media('delete', image)
+      console.log('Removed only this run’s isolated fixtures')
+    }
   }
 }
 run().catch((e) => {

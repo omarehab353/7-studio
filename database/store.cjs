@@ -16,7 +16,10 @@ let pool, sqlite
 // Keep the existing repository shape. Serialize read/check/write as one transaction.
 async function transaction(work) {
   if (postgres) {
-    pool ??= new (require('pg').Pool)({ connectionString: postgres, max: 3 })
+    pool ??= new (require('pg').Pool)({
+      connectionString: require('../database/connection.cjs')(),
+      max: 3,
+    })
     const c = await pool.connect()
     try {
       await c.query('BEGIN')
