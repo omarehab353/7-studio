@@ -2022,3 +2022,171 @@ body .portrait img.ready{display:block}
 .date-track {width:100%;max-width:100%}
 .narrow.stack:has(.date-track) {grid-template-columns:minmax(0,1fr)}
 [dir=rtl] .date-track .round {transform:scaleX(-1)}
+
+/* Owner calendar and weekly roster */
+.planner-tools {
+  margin-bottom: 22px;
+  gap: 12px;
+}
+.planner-tools .actions {
+  gap: 8px;
+  align-items: end;
+}
+.planner-tools label {
+  flex: 1 1 135px;
+  min-width: 0;
+}
+.planner-tools button {
+  padding-inline: 14px;
+}
+.planner {
+  max-width: 100%;
+  overflow: auto;
+  max-height: 72vh;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: white;
+  box-shadow: var(--lift);
+  margin-top: 16px;
+  overscroll-behavior-inline: contain;
+  font-variant-numeric: tabular-nums;
+}
+.lanes {
+  display: grid;
+  isolation: isolate;
+}
+.lane-title,
+.roster th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--sky);
+  color: var(--deep-blue);
+  padding: 14px 10px;
+  text-align: center;
+  font-weight: 750;
+  border-bottom: 1px solid #cbdcf8;
+  font-size: 14px;
+}
+.lane-title small,
+.roster small {
+  display: block;
+  font-weight: 500;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.lane-title,
+.lane,
+.roster :is(th, td) {
+  border-inline-end: 1px solid var(--line);
+}
+.ruler,
+.corner,
+.roster tbody th,
+.roster thead th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 2;
+}
+.corner,
+.roster thead th:first-child {
+  z-index: 5;
+}
+.ruler {
+  background: var(--bg);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+  direction: inherit;
+}
+.ruler div {
+  height: 120px;
+  padding: 5px;
+  text-align: center;
+  border-bottom: 1px solid var(--line);
+}
+.lane {
+  position: relative;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--line) 0 1px,
+    transparent 1px 60px,
+    #f3f4fa 60px 61px,
+    transparent 61px 120px
+  );
+}
+.lane .visit {
+  position: absolute;
+  display: block;
+  min-height: 0;
+  line-height: 18px;
+  text-align: start;
+  overflow: hidden;
+  border: 1px solid #adcaff;
+  border-inline-start: 4px solid var(--blue);
+  border-radius: 7px;
+  padding: 0 6px;
+  font-size: 13px;
+  background: #e5efff;
+  color: #103a88;
+  box-shadow: none;
+}
+.visit b,
+.visit span {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.lane .visit-1 {
+  background: #e1f7f0;
+  border-color: #279379;
+  color: #09533e;
+}
+.lane .visit-2 {
+  background: #f5f4f9;
+  border-color: #aca7bd;
+  color: #544c63;
+  text-decoration: line-through;
+}
+.lane .visit-3 {
+  background: var(--rose);
+  border-color: var(--red);
+  color: var(--deep-red);
+}
+.lane .visit:is(:focus-visible, :hover) {
+  z-index: 1;
+  outline: 2px solid var(--deep-blue);
+  outline-offset: -2px;
+}
+.roster {
+  width: 100%;
+  border-spacing: 0;
+  font-size: 14px;
+  text-align: center;
+}
+.roster tbody th {
+  background: #fff;
+  top: auto;
+  min-width: 112px;
+}
+.roster td {
+  min-width: 132px;
+  padding: 18px 6px;
+  border-bottom: 1px solid var(--line);
+}
+.roster .off {
+  background: var(--bg);
+  color: var(--muted);
+}
+.roster .unavailable {
+  color: var(--deep-red);
+  background: var(--rose);
+  padding: 4px;
+}
+#gift {
+  max-width: 520px;
+  margin: 8vh auto;
+  padding: 32px;
+  overflow-wrap: anywhere;
+}

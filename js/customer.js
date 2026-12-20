@@ -158,8 +158,9 @@ function customerPage(key = 'overview') {
         stats([['Points balance|رصيد النقاط', balance(c)]]) +
         `<p>${t('Earn 50 points per completed visit.|احصل على 50 نقطة لكل زيارة مكتملة.')}</p><h2>${t('Available rewards|المكافآت المتاحة')}</h2>
         ${rewards.map(([name, cost], i) => `<div class="row panel">${t(name)}${btn('redeem ' + i, t('Redeem|استبدال') + ' · ' + cost, '', balance(c) < cost ? 'disabled' : '')}</div>`).join('')}
+        ${transactionList(c)}
         <h2>${t('Redeemed rewards|المكافآت المستبدلة')}</h2>${c.rewards.map((r) => `<p>${pretty(r.date)} · ${t(rewards[r.i][0])} (−${r.cost})</p>`).join('') || empty()}
-        <h2>${t('Points history|سجل النقاط')}</h2>${
+        <h2>${t('Completed visits|الزيارات المكتملة')}</h2>${
           list
             .filter((b) => b.status === 1)
             .reverse()
@@ -252,6 +253,7 @@ function enterAccount(person) {
   const next = dashboardView(sessionStorage.getItem('studio-next') || '')
   sessionStorage.removeItem('studio-next')
   const intended = next && next.split('/')[0] === landing().split('/')[0] ? next : landing()
+  if (customer() && sessionStorage.pendingGift) return go('reward')
   go(customer() && pendingBooking ? pendingBooking : intended)
 }
 actions.demo = (role) => {

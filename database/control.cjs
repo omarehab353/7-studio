@@ -1,3 +1,5 @@
+const loyalty = require('./loyalty.cjs')
+const deletion = require('./deletion.cjs')
 const fields = require('./fields.cjs')
 const { pbkdf2, randomBytes, timingSafeEqual, createHmac } = require('node:crypto')
 const { promisify } = require('node:util')
@@ -19,15 +21,16 @@ function audit(d, action, target, result, context = '') {
 function adminView(d) {
   const now = Date.now()
   return {
-    users: d.users.map(({ id, name, email, phone, role, rewards, createdAt, suspended }) => ({
-      id,
-      name,
-      email,
-      phone,
-      role,
-      rewards: fields.rewards(rewards),
-      createdAt,
-      suspended,
+    rewardLinks: (d.rewardLinks || []).map((x) => ({
+      ...fields.pick(x, 'id key title points awarded expires user claimedAt createdAt'),
+      state: loyalty.status(x),
+    })),
+    users: d.users.map((u) => ({
+      ...fields.pick(u, 'id name email phone role createdAt suspended'),
+      rewards: fields.rewards(u.rewards),
+      ...(u.role === 'customer'
+        ? { balance: loyalty.balance(d, u), transactions: loyalty.history(d, u, true) }
+        : {}),
     })),
     shops: d.shops.map((s) => fields.shop(s, true)),
     branches: fields.rows(d.branches, fields.branch),
@@ -47,7 +50,22 @@ function adminView(d) {
     },
   }
 }
-function update(d, v) {
+function update(d, v, actor) {
+  if (['adjust', 'createGift', 'enableGift', 'disableGift'].includes(v.action)) {
+    const target = loyalty.manage(d, v, actor)
+    if (!target) return false
+    audit(d, v.action, target, 'ok', actor)
+    return true
+  }
+  if (v.action === 'transfer') {
+    const shop = d.shops.find((x) => x.id === v.id && x.owner === v.from)
+    const dest = d.users.find((x) => x.id === v.to && x.role === 'business_owner' && !x.suspended)
+    if (!shop || !dest || dest.id === shop.owner || v.confirm !== true || v.email !== dest.email)
+      return false
+    shop.owner = dest.id
+    audit(d, 'transfer', shop.id, 'ok', actor)
+    return true
+  }
   const { action, id, table } = v
   const note = typeof v.note === 'string' ? v.note.trim().slice(0, 1000) : ''
   const validTable = ['shops', 'branches', 'users', 'reviews'].includes(table)
@@ -185,6 +203,8 @@ module.exports = async function control(req, res) {
     )
       return res.sendStatus(403)
     const v = req.body || {}
+    if (v.action === 'load' && (await transaction((d) => !!active(d) && !!d.pendingMedia?.length)))
+      await deletion.cleanup().catch(() => {})
     if (v.action === 'load' || v.action === 'logout') {
       const result = await transaction((d) => {
         if (!active(d)) return null
@@ -198,6 +218,12 @@ module.exports = async function control(req, res) {
       if (!result) return res.sendStatus(401)
       if (v.action === 'logout') res.clearCookie(cookie, opts)
       return res.json(result)
+    }
+    if (['reviewDelete', 'warnDelete', 'typeDelete', 'finalDelete', 'cancelDelete'].includes(v.action)) {
+      const code = await transaction((d) => (active(d) ? deletion.advance(d, active(d), v, name) : 401))
+      if (code !== 200) return res.sendStatus(code)
+      if (v.action === 'finalDelete') await deletion.cleanup().catch(() => {})
+      return res.json({ ok: true })
     }
     const login = v.action === 'login'
     const check = await transaction((d) => {
@@ -236,7 +262,8 @@ module.exports = async function control(req, res) {
         audit(d, 'login', 'admin', 'ok')
         return 200
       }
-      if (!update(d, v)) {
+      if (v.action === 'authDelete') return deletion.advance(d, active(d), v, name, true)
+      if (!update(d, v, name)) {
         audit(d, 'change', 'admin', 'invalid')
         return 400
       }

@@ -60,15 +60,16 @@ function guard(parts, params) {
       return page === 'register' ? 'register' : 'login'
   } else if (page === 'book') {
     if (owner() || (params.has('edit') && !customer())) return landing()
-  } else if (!['home', 'shop', 'services', 'explore'].includes(page)) return landing()
+  } else if (!['home', 'shop', 'services', 'explore', 'reward'].includes(page)) return landing()
   return null
 }
 let availabilityTimer,
   checkingSlots = false
+const watchCalendar = () => route[0] === 'owner' && ['calendar', 'overview'].includes(route[1])
 async function refreshBooking() {
-  if (!hosted || route[0] !== 'book') return
+  if (!hosted || (route[0] !== 'book' && !watchCalendar())) return
   const href = location.href
-  if (!saving && !checkingSlots && !document.hidden) {
+  if (!saving && !checkingSlots && !document.hidden && !$('dialog').open) {
     checkingSlots = true
     const old = db.barbers
     try {
@@ -79,6 +80,7 @@ async function refreshBooking() {
         !saving &&
         location.href === href &&
         old === db.barbers &&
+        !$('dialog').open &&
         JSON.stringify(data) !== JSON.stringify(db)
       ) {
         Object.assign(db, data)
@@ -90,7 +92,8 @@ async function refreshBooking() {
     }
   }
   clearTimeout(availabilityTimer)
-  if (route[0] === 'book') availabilityTimer = setTimeout(refreshBooking, 8000)
+  if (route[0] === 'book' || watchCalendar())
+    availabilityTimer = setTimeout(refreshBooking, watchCalendar() ? 30000 : 8000)
 }
 window.addEventListener('focus', refreshBooking)
 function render(scroll = true) {
@@ -110,12 +113,14 @@ function render(scroll = true) {
 
   delete actions.confirm
   clearTimeout(availabilityTimer)
-  if (hosted && page === 'book') availabilityTimer = setTimeout(refreshBooking, 8000)
+  if (hosted && (page === 'book' || watchCalendar()))
+    availabilityTimer = setTimeout(refreshBooking, watchCalendar() ? 30000 : 8000)
   document.documentElement.lang = ar ? 'ar' : 'en'
   document.documentElement.dir = ar ? 'rtl' : 'ltr'
   $('header').innerHTML = header(page)
   const views = {
     home,
+    reward: rewardPage,
     explore,
     shop: () => shopPage(key, false, route[2]),
     services: () => shopPage(key, true, route[2]),
@@ -143,6 +148,7 @@ function render(scroll = true) {
     `<div class="wrap row" style="flex-wrap:wrap">${brand()}<a href="/privacy.html${ar ? '#ar' : ''}">${t('Privacy|الخصوصية')}</a><small>© ${new Date().getFullYear()} 7 STUDIO</small></div>`
   $('.date-strip [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' })
   googleSize?.disconnect()
+  if (page === 'reward') showGift()
   if ($('#googleButton')) initGoogle()
   const tab = $('aside nav .active')
   if (tab && tab.parentElement.scrollWidth > tab.parentElement.clientWidth)

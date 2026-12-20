@@ -71,6 +71,8 @@ function dashboard({ $, t, ar, send, credentials }) {
     'Subscriptions|الاشتراكات',
     'Controls|التحكم',
     'Audit|السجل',
+    'Reward links|روابط المكافآت',
+    'Points|النقاط',
   ]
   let d,
     tab = 0,
@@ -170,16 +172,121 @@ function dashboard({ $, t, ar, send, credentials }) {
       )}`,
     )
   }
+  function gifts() {
+    const names = {
+      active: 'Active|نشط',
+      disabled: 'Disabled|معطل',
+      expired: 'Expired|منتهي',
+      redeemed: 'Redeemed|تم الاستلام',
+    }
+    return (
+      button('createGift', 'users', null, 'Create reward link|إنشاء رابط مكافأة') +
+      [...d.rewardLinks]
+        .reverse()
+        .filter((x) => matched(x.title, get('users', x.user)?.name))
+        .map((x) =>
+          card(
+            esc(x.title) + ' · ' + t(names[x.state]),
+            `<strong>${x.points} ${t('points|نقطة')}</strong><p>${date(x.createdAt)} · ${x.expires ? t('Valid through|صالح حتى') + ' ' + esc(x.expires) : t('No expiry|بدون انتهاء')}</p><input readonly aria-label="URL" dir="ltr" value="${esc(location.origin + '/reward#key=' + x.key)}"><button data-copy>${t('Copy URL|نسخ الرابط')}</button>
+ ${x.state === 'redeemed' ? `<p>${label(get('users', x.user))} · ${esc(get('users', x.user)?.email)} · ${date(x.claimedAt)} · +${x.awarded}</p>` : x.state === 'expired' ? '' : button(x.state === 'active' ? 'disableGift' : 'enableGift', 'rewardLinks', x.id, x.state === 'active' ? 'Disable|تعطيل' : 'Enable|تفعيل')}`,
+          ),
+        )
+        .join('')
+    )
+  }
+  function points() {
+    const types = {
+      manual: 'Adjustment|تعديل',
+      link: 'Reward link|رابط مكافأة',
+      visit: 'Visit|زيارة',
+      reward: 'Redemption|استبدال',
+    }
+    return d.users
+      .filter((u) => u.role === 'customer' && matched(u.name, u.email, u.phone))
+      .map((u) =>
+        card(
+          label(u) + ' · ' + esc(u.email),
+          `<strong>${u.balance} ${t('points|نقطة')}</strong> ${button('adjust', 'users', u.id, 'Adjust points|تعديل النقاط')}${details(t('Transaction history|سجل المعاملات'), u.transactions.map((x) => `<p><b dir="ltr">${x.amount > 0 ? '+' : ''}${x.amount}</b> · ${t(types[x.type])} · ${esc(x.reason)} · ${esc(x.actor)}<br><small>${x.at ? date(x.at) : esc(x.date)}</small></p>`).join(''))}`,
+        ),
+      )
+      .join('')
+  }
+  function removeAccount(u) {
+    const dialog = $('dialog'),
+      owned = d.shops.filter((x) => x.owner === u.id),
+      visits = d.bookings.filter((b) => b.user === u.id || owned.some((s) => s.id === b.shop))
+    const blocked = owned.length || visits.some((b) => b.status === 0)
+    const identity = `<h3>${label(u)} · ${esc(u.email)}</h3><p>${esc(u.role)} · ${date(u.createdAt)} · ${u.suspended ? t('Suspended|موقوف') : t('Active|نشط')}</p>`
+    const review = `${owned
+      .map(
+        (s) =>
+          `<p>${label(s)} · ${d.branches
+            .filter((b) => b.shop === s.id)
+            .map(label)
+            .join(' · ')}</p>`,
+      )
+      .join('')}${details(t('Bookings|الحجوزات') + ' · ' + visits.length, visits.map(booking).join(''))}
+ <p>${t('Reviews|التقييمات')} · ${d.reviews.filter((x) => x.user === u.id).length} · ${u.balance ?? 0} ${t('points|نقطة')}</p>
+ <p>${t('Removes login, sessions, profile, reviews and account notes. Booking, payment, loyalty and audit records remain under an anonymous reference. Shops stay intact.|سيتم حذف الحساب والجلسات والملف والتقييمات والملاحظات. ستبقى سجلات الحجز والدفع والنقاط والتدقيق بمعرف مجهول. لن تُحذف الصالونات.')}</p>
+ ${blocked ? '<b>' + t('Transfer all shops and resolve active bookings first.|انقل كل الصالونات وعالج الحجوزات النشطة أولاً.') + '</b>' : ''}`
+    const steps = [
+      ['reviewDelete', 'Review account|مراجعة الحساب', review],
+      [
+        'warnDelete',
+        'Continue|متابعة',
+        `<label><input type="checkbox" required> ${t('I understand this deletion is permanent and cannot be undone.|أفهم أن الحذف نهائي ولا يمكن التراجع عنه.')}</label>`,
+      ],
+      ['authDelete', 'Reauthenticate|إعادة التحقق', credentials],
+      [
+        'typeDelete',
+        'Verify target|تحقق من الحساب',
+        `<label>DELETE ACCOUNT<input name="phrase" autocomplete="off" required></label><label>${t('Target email|بريد الحساب')}<input name="email" type="email" autocomplete="off" required></label>`,
+      ],
+      ['finalDelete', 'Permanently delete this account|حذف هذا الحساب نهائياً', ''],
+    ]
+    let done = false
+    function step(i) {
+      const [action, title, body] = steps[i]
+      dialog.innerHTML = `<form><h2>${i + 1} / 5 · ${t(title)}</h2>${identity}${body}<p role="alert"></p><div class="row"><button type="button" id="cancel">${t('Cancel|إلغاء')}</button>${blocked ? '' : `<button class="active">${t(title)}</button>`}</div></form>`
+      $('#cancel').onclick = () => dialog.close()
+      dialog.querySelector('form').onsubmit = async (e) => {
+        e.preventDefault()
+        const f = e.target,
+          data = Object.fromEntries(new FormData(f))
+        if (f.elements.password) f.elements.password.value = ''
+        e.submitter.disabled = true
+        const result = await send({ ...data, action, id: u.id, confirm: true })
+        if (!f.isConnected) return
+        if (!result) {
+          e.submitter.disabled = false
+          f.querySelector('[role=alert]').textContent = $('#message').textContent
+          return
+        }
+        if (i === 4) {
+          done = true
+          dialog.close()
+          await load()
+        } else step(i + 1)
+      }
+    }
+    dialog.onclose = () => {
+      dialog.replaceChildren()
+      if (!done) send({ action: 'cancelDelete' })
+    }
+    step(0)
+    dialog.showModal()
+  }
   function accounts() {
     return d.users
       .filter((u) => u.role === (tab === 1 ? 'customer' : 'business_owner'))
       .map((u) => {
-        const owned = shops().filter((s) => s.owner === u.id)
+        const owned = d.shops.filter((s) => s.owner === u.id)
+        if ($('#state').value && $('#state').value !== (u.suspended ? 'off' : 'on')) return ''
         if (!matched(u.name, u.email, u.phone, ...owned.map((s) => s.name))) return ''
         const visits = d.bookings.filter((b) => b.user === u.id)
         return card(
           label(u),
-          `<p>${esc(u.email)} · ${esc(u.phone)}</p><small>${t('Joined|تاريخ التسجيل')} ${date(u.createdAt)}</small>${controls('users', u)}${tab === 1 ? details(t('Booking history|سجل الحجوزات') + ' · ' + (visits.filter((b) => b.status === 1).length * 50 - (u.rewards || []).reduce((n, x) => n + x.cost, 0)) + ' ' + t('points|نقطة'), visits.map(booking).join('')) : details(t('Shops|الصالونات'), owned.map(shop).join(''))}`,
+          `<p>${esc(u.email)} · ${esc(u.phone)}</p><small>${t('Joined|تاريخ التسجيل')} ${date(u.createdAt)}</small>${controls('users', u)}${button('delete', 'users', u.id, 'Review & delete|مراجعة وحذف')}${owned.map((s) => label(s) + ' ' + button('transfer', 'shops', s.id, 'Transfer shop|نقل صالون', { from: u.id })).join(' · ')}${tab === 1 ? details(t('Booking history|سجل الحجوزات') + ' · ' + u.balance + ' ' + t('points|نقطة'), visits.map(booking).join('')) : details(t('Shops|الصالونات'), owned.map(shop).join(''))}`,
         )
       })
       .join('')
@@ -267,6 +374,8 @@ function dashboard({ $, t, ar, send, credentials }) {
             ),
           )
           .join(''),
+      gifts,
+      points,
     ][tab]()
     $('#results').innerHTML = html || none()
   }
@@ -274,7 +383,7 @@ function dashboard({ $, t, ar, send, credentials }) {
     $('main').innerHTML =
       `<nav class="row">${sections.map((x, i) => `<button class="${tab === i ? 'active' : ''}" data-tab="${i}">${t(x)}</button>`).join('')}</nav><h1>${t(sections[tab])}</h1><input id="q" aria-label="${t('Search|بحث')}" placeholder="${t('Search records…|ابحث في السجلات…')}" ${[0, 6].includes(tab) ? 'hidden' : ''}>
  ${tab === 4 ? `<div class="row">${['shops', 'branches'].map((k, i) => `<select aria-label="${t(sections[4])}" id="${i ? 'branch' : 'shop'}"><option value="">${t(i ? 'All branches|كل الفروع' : 'All shops|كل الصالونات')}</option>${d[k].map((x) => `<option value="${esc(x.id)}">${label(x)}</option>`).join('')}</select>`).join('')}<select id="rating" aria-label="Rating"><option value="">★</option>${[1, 2, 3, 4, 5].map((i) => '<option>' + i + '</option>').join('')}</select><input type="date" id="date" aria-label="Date"></div>` : ''}
- <section id="results"></section>`
+${[1, 2].includes(tab) ? `<select id="state" aria-label="${t('Status|الحالة')}"><option value="">${t('All accounts|كل الحسابات')}</option><option value="on">${t('Active|نشط')}</option><option value="off">${t('Suspended|موقوف')}</option></select>` : ''} <section id="results"></section>`
     $('main').oninput = draw
     draw()
   }
@@ -286,21 +395,33 @@ function dashboard({ $, t, ar, send, credentials }) {
     }
   }
   function confirmAction(a) {
+    if (a.action === 'delete') return removeAccount(get('users', a.id))
     const dialog = $('dialog'),
       plan = a.plan
     const extra =
-      a.action === 'settings'
-        ? Object.entries(toggles)
-            .map(
-              ([k, title]) =>
-                `<label><input type="checkbox" name="${k}" ${d.settings[k] ? 'checked' : ''}> ${t(title)}</label>`,
-            )
-            .join('') +
-          `<label>${t('Public announcement|إعلان عام')}<textarea maxlength="500" name="announcement">${esc(d.settings.announcement)}</textarea></label>`
-        : a.action === 'subscription'
-          ? `<label>${t('Plan|الخطة')}<input required name="plan" value="${esc(plan?.plan)}"></label><label>${t('Start|البداية')}<input type="date" required name="start" value="${plan?.start || today}"></label><label>${t('End|النهاية')}<input type="date" required name="end" value="${plan?.end || ''}"></label><select name="status">${['active', 'suspended'].map((k) => `<option value="${k}" ${k === plan?.status ? 'selected' : ''}>${t(statuses[k])}</option>`).join('')}</select>`
-          : ''
-    dialog.innerHTML = `<form><h2>${t(a.title)} · ${label(get(a.table || 'users', a.id))}</h2>${extra}${a.action === 'settings' ? '' : `<label>${t('Private reason or note|السبب أو ملاحظة خاصة')}<textarea name="note" maxlength="1000" ${['suspend', 'note'].includes(a.action) ? 'required' : ''}></textarea></label>`}${credentials}<p role="alert"></p><div class="row"><button class="active">${t('Confirm change|تأكيد التغيير')}</button><button type="button" id="cancel">${t('Cancel|إلغاء')}</button></div></form>`
+      a.action === 'createGift'
+        ? `<label>${t('Reward name|اسم المكافأة')}<input name="title" required maxlength="120"></label><label>${t('Points|النقاط')}<input name="points" type="number" required min="1" max="1000000"></label><label>${t('Valid through (Cairo, optional)|صالح حتى (القاهرة، اختياري)')}<input name="expires" type="date" min="${today}"></label>`
+        : a.action === 'adjust'
+          ? `<label>${t('Signed points (+ add / − deduct)|النقاط (موجب للإضافة وسالب للخصم)')}<input type="number" name="points" min="-1000000" max="1000000" required></label>`
+          : a.action === 'transfer'
+            ? `<p>${t('The new owner will manage this shop and its booking records.|سيدير المالك الجديد الصالون وسجلات حجوزاته.')}</p><label>${t('New owner|المالك الجديد')}<select required name="to"><option value="">—</option>${d.users
+                .filter((x) => x.role === 'business_owner' && !x.suspended && x.id !== a.from)
+                .map((x) => `<option value="${esc(x.id)}">${label(x)} · ${esc(x.email)}</option>`)
+                .join(
+                  '',
+                )}</select></label><label>${t('Confirm new owner email|أكد بريد المالك الجديد')}<input type="email" name="email" required></label>`
+            : a.action === 'settings'
+              ? Object.entries(toggles)
+                  .map(
+                    ([k, title]) =>
+                      `<label><input type="checkbox" name="${k}" ${d.settings[k] ? 'checked' : ''}> ${t(title)}</label>`,
+                  )
+                  .join('') +
+                `<label>${t('Public announcement|إعلان عام')}<textarea maxlength="500" name="announcement">${esc(d.settings.announcement)}</textarea></label>`
+              : a.action === 'subscription'
+                ? `<label>${t('Plan|الخطة')}<input required name="plan" value="${esc(plan?.plan)}"></label><label>${t('Start|البداية')}<input type="date" required name="start" value="${plan?.start || today}"></label><label>${t('End|النهاية')}<input type="date" required name="end" value="${plan?.end || ''}"></label><select name="status">${['active', 'suspended'].map((k) => `<option value="${k}" ${k === plan?.status ? 'selected' : ''}>${t(statuses[k])}</option>`).join('')}</select>`
+                : ''
+    dialog.innerHTML = `<form><h2>${t(a.title)} · ${esc(get(a.table || 'users', a.id)?.title) || label(get(a.table || 'users', a.id))}</h2>${extra}${['settings', 'createGift', 'disableGift', 'enableGift', 'transfer'].includes(a.action) ? '' : `<label>${t('Private reason or note|السبب أو ملاحظة خاصة')}<textarea name="note" maxlength="${a.action === 'adjust' ? 500 : 1000}" ${['suspend', 'note', 'adjust'].includes(a.action) ? 'required' : ''}></textarea></label>`}${credentials}<p role="alert"></p><div class="row"><button class="active">${t('Confirm change|تأكيد التغيير')}</button><button type="button" id="cancel">${t('Cancel|إلغاء')}</button></div></form>`
     $('#cancel').onclick = () => dialog.close()
     dialog.onclose = () => dialog.replaceChildren()
     dialog.querySelector('form').onsubmit = async (e) => {
@@ -308,7 +429,14 @@ function dashboard({ $, t, ar, send, credentials }) {
       const data = Object.fromEntries(new FormData(e.target))
       e.target.elements.password.value = ''
       e.submitter.disabled = true
-      const ok = await send({ ...data, action: a.action, table: a.table, id: a.id, confirm: true })
+      const ok = await send({
+        ...data,
+        from: a.from,
+        action: a.action,
+        table: a.table,
+        id: a.id,
+        confirm: true,
+      })
       if (ok) {
         dialog.close()
         await load()
@@ -322,6 +450,15 @@ function dashboard({ $, t, ar, send, credentials }) {
   $('main').onclick = (e) => {
     const b = e.target.closest('button')
     if (!b) return
+    if (b.hasAttribute('data-copy')) {
+      const input = b.previousElementSibling
+      input.select()
+      navigator.clipboard
+        ?.writeText(input.value)
+        .then(() => (b.textContent = t('Copied|تم النسخ')))
+        .catch(() => input.focus())
+      return
+    }
     if (b.dataset.tab !== undefined) {
       tab = Number(b.dataset.tab)
       render()

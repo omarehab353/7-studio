@@ -124,6 +124,7 @@ const parse = require('../js/maps.js')
     await visit('login/owner')
     await click('[data-do^=demo]')
     await visit('owner/bookings')
+    await p.fill('[name=dateFilter]', new URL(target).pathname.split('/')[6])
     assert((await p.innerText('main')).includes('Example'))
     assert.deepEqual(errors, [])
     console.log(

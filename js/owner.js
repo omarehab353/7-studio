@@ -17,13 +17,21 @@ const entityNames = {
   services: 'Service|خدمة',
   barbers: 'Barber|حلاق',
 }
-const filters = { branch: '', staff: '', dateFilter: '' }
+const filters = {
+  branch: '',
+  staff: '',
+  dateFilter: '',
+  statusFilter: '',
+  serviceFilter: '',
+  scheduleMode: '',
+}
 const owned = () => active('shops').filter((s) => s.owner === owner().id)
 const locations = () => active('branches').filter((b) => owned().some((s) => s.id === b.shop))
 const locationPairs = () =>
   locations().map((b) => [b.id, label(find('shops', b.shop)) + ' · ' + label(b)])
 for (const key in filters)
   changes[key] = (e) => {
+    if (key === 'dateFilter' && !e.validity.valid) return render(false)
     filters[key] = e.value
     if (key === 'branch') filters.staff = ''
     render(false)
@@ -93,19 +101,13 @@ function ownerPage(key = 'overview') {
           .join('') || empty()
       }</div>`
   } else if (key === 'calendar') {
-    const filtered = list.filter(
-      (b) =>
-        (!filters.staff || b.barber === filters.staff) &&
-        (!filters.dateFilter || b.date === filters.dateFilter),
-    )
-    content =
-      `<div class="actions filters">${field('Date|التاريخ', 'dateFilter', filters.dateFilter, 'date', '')}${select('Barber|الحلاق', 'staff', [['', t('All barbers|كل الحلاقين')], ...pairs(staff)], filters.staff)}${btn('resetFilters', t('Reset|إعادة ضبط'))}</div>` +
-      bookingList(filtered, true)
+    content = calendarGrid(list, staff)
   } else if (key === 'customers') {
     content =
       Array.from(new Set(list.map((b) => b.user)))
         .map((id) => {
           const u = find('users', id)
+          if (!u) return ''
           return `<div class="panel row"><span>${avatar(u)}${label(u)}<small>${esc(u.email)}</small>${customerContact(u)}</span>${money(revenue(list.filter((b) => b.user === id)))}</div>`
         })
         .join('') || empty()
@@ -138,10 +140,7 @@ function ownerPage(key = 'overview') {
     } else
       content += owned().length
         ? `<h2>${t('Today|اليوم')} · ${pretty(day())}</h2>` +
-          bookingList(
-            list.filter((b) => b.date === day()),
-            true,
-          ) +
+          calendarGrid(list, staff, true) +
           link('owner/calendar', t('All bookings|كل الحجوزات'), 'plain')
         : link('owner/shops', t('Create your first shop|أنشئ صالونك الأول'), 'gold')
   }
@@ -162,10 +161,14 @@ actions.status = (id) => {
   if (!owner() || !booking) return
   modal(
     t('Update booking|تحديث الحجز'),
-    `<div class="stack">${details(booking)}${appointmentCustomer(booking)}${statuses
-      .slice(1)
-      .map((s, i) => btn('setStatus ' + id + ' ' + (i + 1), t(s)))
-      .join('')}</div>`,
+    `<div class="stack">${details(booking)}${appointmentCustomer(booking)}${
+      booking.status === 0
+        ? statuses
+            .slice(1)
+            .map((s, i) => btn('setStatus ' + id + ' ' + (i + 1), t(s)))
+            .join('') + (canChange(booking) ? btn('moveVisit ' + id, t('Reschedule|تعديل الموعد')) : '')
+        : ''
+    }</div>`,
   )
 }
 actions.setStatus = (id, value) => {

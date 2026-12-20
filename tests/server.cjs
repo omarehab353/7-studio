@@ -56,6 +56,7 @@ async function run() {
     )
     assert(empty, 'Cloud test requires an unused staging database')
   }
+  let fixtureLink
   const server = app.listen(0, '127.0.0.1')
   await require('node:events').once(server, 'listening')
   const root = 'http://127.0.0.1:' + server.address().port
@@ -310,12 +311,17 @@ async function run() {
     await c.click('.lang')
     assert(await c.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await o.click('aside a[href$="/bookings"]')
-    await o.waitForSelector('article .identity img.ready')
+    await o.waitForSelector('.visit')
     assert.match(await o.innerText('main'), /customer/)
-    assert.equal(await o.locator('article').count(), 2)
-    await o.waitForFunction(() => document.querySelectorAll('article img.ready').length === 6)
+    assert.equal(await o.locator('.visit').count(), 2)
+    for (const item of await o.locator('.visit').all()) {
+      await item.click()
+      await o.waitForFunction(() => document.querySelectorAll('dialog img.ready').length === 3)
+      assert.equal(await o.locator('dialog a[href="tel:01001111222"]').count(), 1)
+      await o.click('dialog [data-do=close]')
+    }
     const current = await api({ op: 'load' }, o)
-    assert.equal(await o.locator('article a[href="tel:01001111222"]').count(), 2)
+    assert.equal(await o.locator('.visit-2').count(), 1)
     assert.equal(current.data.users.find((x) => x.email === emailFor('customer')).phone, '01001111222')
     for (const viewer of ['', outsider.token]) {
       const visible = await api({ op: 'load' }, viewer)
@@ -327,6 +333,42 @@ async function run() {
     assert.equal((await api({ op: 'cancel', id: booked.id }, token)).code, 'policy')
     assert.equal((await api({ op: 'book', id: booked.id, r: booked }, token)).code, 'policy')
     assert.equal((await api({ op: 'load' })).data.bookings.length, 0)
+    if (cloud) {
+      const second = await api({
+        op: 'register',
+        r: {
+          email: emailFor('second'),
+          name: 'Second',
+          role: 'customer',
+          phone: '00000000000',
+          password,
+        },
+      })
+      assert(second.user)
+      const { transaction } = require('../database/store.cjs')
+      const loyalty = require('../database/loyalty.cjs')
+      fixtureLink = await transaction((d) => {
+        const id = loyalty.manage(
+          d,
+          { action: 'createGift', points: 113, title: 'Isolated preview test' },
+          'fixture',
+        )
+        return d.rewardLinks.find((x) => x.id === id)
+      })
+      const results = await Promise.all(
+        [c, second.token, c, second.token].map((actor) =>
+          api({ op: 'claimGift', r: { key: fixtureLink.key } }, actor),
+        ),
+      )
+      assert.equal(results.filter((x) => x.data).length, 1)
+      assert.equal(results.filter((x) => x.code === 'gift_redeemed').length, 3)
+      await transaction((d) => {
+        const entries = d.adjustments.filter((x) => x.link === fixtureLink.id)
+        assert.equal(entries.length, 1)
+        assert.equal(entries[0].amount, 113)
+      })
+      console.log('Preview PostgreSQL single-use race passed')
+    }
     assert.deepEqual(errors, [])
     console.log(
       'Server accounts, media, access, slug migration, sharing, booking audit, cancellation and race passed',
@@ -337,7 +379,11 @@ async function run() {
     if (cloud) {
       const { transaction, media } = require('../database/store.cjs')
       const images = await transaction((d) => {
-        const emails = ['owner', 'customer', 'other'].map(emailFor)
+        const emails = ['owner', 'customer', 'other', 'second'].map(emailFor)
+        if (fixtureLink) {
+          d.rewardLinks = d.rewardLinks.filter((x) => x.id !== fixtureLink.id)
+          d.adjustments = (d.adjustments || []).filter((x) => x.link !== fixtureLink.id)
+        }
         const created = d.users.filter((u) => emails.includes(u.email))
         const ids = created.map((u) => u.id)
         const shops = d.shops.filter((s) => ids.includes(s.owner))

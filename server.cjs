@@ -150,7 +150,7 @@ app.get(/^\/(?:owner|customer)(?:\/.*)?$|^\/api\/dashboard$/, async (req, res) =
   }
 })
 app.get(
-  /^\/(?:index\.html|explore|(?:shop|services|book|login|register|forgot-password|reset-password)(?:\/.*)?)?$/,
+  /^\/(?:index\.html|explore|reward|(?:shop|services|book|login|register|forgot-password|reset-password)(?:\/.*)?)?$/,
   (_, res) => res.send(html),
 )
 module.exports = app

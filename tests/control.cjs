@@ -158,6 +158,17 @@ async function run() {
     assert.equal((await book()).code, 'closed')
     await page.click('[data-tab="7"]')
     assert.match(await page.innerText('#results'), /suspend/)
+    await require('./management.cjs')({
+      browser,
+      root,
+      page,
+      post,
+      customer,
+      owner,
+      password,
+      transaction,
+      change,
+    })
     await page.click('#lang')
     await page.waitForSelector('.grid')
     assert.equal(await page.getAttribute('html', 'dir'), 'rtl')
@@ -167,6 +178,15 @@ async function run() {
     await transaction((d) => {
       assert.equal(d.subscriptions.length, 1)
       d.settings = {}
+    })
+    await require('./calendar.cjs')({
+      root,
+      browser,
+      transaction,
+      post,
+      password,
+      customer: await register('customer'),
+      owner: await post('login', { email: 'other@example.org', role: 'business_owner', password }),
     })
     const next = await browser.newPage({ viewport: { width: 375, height: 820 } })
     next.on('pageerror', (e) => errors.push(e.message))

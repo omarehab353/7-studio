@@ -1,3 +1,4 @@
+const loyalty = require('./loyalty.cjs')
 const fields = require('./fields.cjs')
 const { randomUUID: uid, randomBytes, createHash, pbkdf2, timingSafeEqual } = require('node:crypto')
 const { promisify } = require('node:util')
@@ -35,6 +36,9 @@ function view(d, u) {
         ...fields.pick(p, 'id name role email phone businessName image'),
         favorites: fields.ids(p.favorites),
         rewards: fields.rewards(p.rewards),
+        ...(p.role === 'customer'
+          ? { transactions: loyalty.history(d, p), balance: loyalty.balance(d, p) }
+          : {}),
         googleLinked: Boolean(p.googleSub),
       }
     })
@@ -213,9 +217,12 @@ function booking(d, u, { id, op, r, status }) {
       'denied',
     )
     b.status = status
+    if (status === 1) b.completedAt = Date.now()
     return
   }
-  check(u.role === 'customer' && (!b || b.user === u.id), 'denied')
+  const ownerMove =
+    op === 'move' && b && u.role === 'business_owner' && by(d.shops, b.shop)?.owner === u.id
+  check(ownerMove || (u.role === 'customer' && (!b || b.user === u.id)), 'denied')
   if (b) {
     check(cairoInstant(b.date, b.time) - Date.now() > by(d.shops, b.shop).policy * 3600000, 'policy')
     if (op === 'cancel') {
@@ -224,7 +231,7 @@ function booking(d, u, { id, op, r, status }) {
     }
     check(r.previous === b.date + '/' + b.time, 'changed')
   }
-  check(op === 'book')
+  check(op === 'book' || ownerMove)
   check(!d.settings?.bookingsClosed, 'closed')
   const p = by(d.barbers, (b || r).barber),
     v = by(d.services, (b || r).service)
@@ -424,6 +431,7 @@ module.exports = async (req, res) => {
           }
         } else u = authorize(d, hash)
       }
+      if (op === 'giftInfo') return loyalty.preview(d, r.key, u)
       if (op === 'picture') {
         const scope = view(d, u)
         check(
@@ -434,7 +442,8 @@ module.exports = async (req, res) => {
       }
       if (!auth && !['load', 'logout'].includes(op)) {
         check(u, 'denied')
-        if (op === 'profile') {
+        if (op === 'claimGift') loyalty.claim(d, r.key, u, check)
+        else if (op === 'profile') {
           const previous = u.email
           check(!u.googleSub || r.email.toLowerCase() === u.email, 'link')
           profile(d, u, r)
@@ -469,18 +478,8 @@ module.exports = async (req, res) => {
             : [...u.favorites, id]
         } else if (op === 'reward') {
           const cost = [100, 250][id]
-          check(
-            u.role === 'customer' &&
-              number(id, 0, 1) &&
-              d.bookings.filter((b) => b.user === u.id && b.status === 1).length * 50 -
-                u.rewards.reduce((n, x) => n + x.cost, 0) >=
-                cost,
-          )
-          u.rewards.push({
-            cost,
-            i: id,
-            date: cairoDay(),
-          })
+          check(u.role === 'customer' && number(id, 0, 1) && loyalty.balance(d, u) >= cost)
+          u.rewards.push({ at: Date.now(), cost, i: id, date: cairoDay() })
         } else booking(d, u, req.body)
         if (image !== undefined) {
           check(

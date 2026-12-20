@@ -18,6 +18,7 @@
     { "source": "/control", "destination": "/api/control" },
     { "source": "/owner/:path*", "destination": "/api/dashboard?target=owner/:path*" },
     { "source": "/customer/:path*", "destination": "/api/dashboard?target=customer/:path*" },
+    { "source": "/reward", "destination": "/index.html" },
     { "source": "/explore", "destination": "/index.html" },
     { "source": "/:section(shop|services|book|login|register|forgot-password|reset-password)/:path*", "destination": "/index.html" }
   ]

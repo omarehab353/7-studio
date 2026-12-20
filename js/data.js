@@ -308,6 +308,7 @@ const slots = (p, v, d, id) => availableTimes(p, v, d, id, db.bookings)
 const canChange = (b) =>
   b.status === 0 && timestamp(b.date, b.time) - Date.now() > find('shops', b.shop).policy * 3600000
 const balance = (user) =>
+  user.balance ??
   db.bookings.filter((b) => b.user === user.id && b.status === 1).length * 50 -
-  user.rewards.reduce((n, r) => n + r.cost, 0)
+    user.rewards.reduce((n, r) => n + r.cost, 0)
 if (!hosted) save()
