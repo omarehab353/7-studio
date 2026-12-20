@@ -62,7 +62,7 @@ function ownerPage(key = 'overview') {
         'owner/' + (needShop ? 'shops' : 'branches'),
         t(needShop ? 'Create a shop first|أنشئ صالوناً أولاً' : 'Create a branch first|أنشئ فرعاً أولاً'),
         'gold',
-      )
+      ) + (key === 'branches' && providers.maps ? btn('checkLocation', t('Preview a branch location|معاينة موقع فرع')) : '')
     else
       content = `<div class="stack">${key === 'hours' ? '' : btn('edit ' + key, icon('plus') + t('Add|إضافة') + ' ' + t(entityNames[key]), 'gold')}
       ${

@@ -118,8 +118,20 @@ function previewPoint(point) {
   $('#mapPreview').innerHTML =
     `<small>${esc(point.address || pair)}</small><iframe loading="lazy" title="${t('Branch location|موقع الفرع')}" width="100%" height="185" src="https://www.google.com/maps?q=${pair}&amp;z=16&amp;output=embed"></iframe>`
 }
+actions.checkLocation = () => {
+  modal(
+    t('Preview a branch location|معاينة موقع فرع'),
+    `<form class="stack" id="locationCheck">
+      <small>${t('Preview only. No branch will be saved.|معاينة فقط. لن يتم حفظ أي فرع.')}</small>
+      ${field('Address, area and city|العنوان والمنطقة والمدينة', 'address', '', 'text', 'maxlength="180"')}
+      ${mapFields({ mapsUrl: '' })}
+      <input type="hidden" name="latitude"><input type="hidden" name="longitude">
+    </form>`,
+  )
+}
+forms.locationCheck = () => actions.addressPin()
 actions.addressPin = async () => {
-  const form = $('#entity'),
+  const form = $('#locationCheck') || $('#entity'),
     address = form.elements.address.value.trim()
   if (!address) return error('Enter a branch address first.|أدخل عنوان الفرع أولاً.')
   const target = $('#mapPreview')
@@ -138,7 +150,7 @@ actions.addressPin = async () => {
   }
 }
 actions.previewMap = async () => {
-  const form = $('#entity'),
+  const form = $('#locationCheck') || $('#entity'),
     input = form.elements.mapsUrl
   $('#mapPreview').textContent = t('Checking location…|جارٍ تحديد الموقع…')
   const value = input.value.trim()
