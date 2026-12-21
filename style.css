@@ -2005,9 +2005,10 @@ body .portrait img.ready{display:block}
 .photo-edit .actions{margin-top:10px}
 .photo-edit [hidden]{display:none}
 .signup-password {
+ container-type:inline-size;
  display:grid;
  grid-template-columns:minmax(0,1fr) max-content;
- gap:16px;
+ gap:6px 16px;
  align-items:end;
 }
 .secret-wrap{position:relative}
@@ -2015,7 +2016,11 @@ body .portrait img.ready{display:block}
 .secret-wrap input{padding-inline-end:82px;margin:5px 0 0}
 .secret-wrap .plain{position:absolute;inset-inline-end:4px;bottom:1px;padding:0 10px;color:var(--deep-blue);font-size:13px}
 #signup-rules{margin:0;padding:0;list-style:none;text-align:start;color:var(--muted);font-size:13px;line-height:1.5}
-#signup-rules li::before{content:'○';display:inline-block;width:1.3em}
+/* Keep the original input track width while aligning the list beneath its start edge. */
+@media(min-width:551px){
+ #signup-rules{grid-area:2 / 2;position:relative;inset-inline-end:calc(100cqi - 100%)}
+}
+#signup-rules li::before{content:'×';display:inline-block;width:1.3em}
 #signup-rules .met{color:#146045}
 #signup-rules .met::before{content:'✓';font-weight:800}
 @media(max-width:550px){.signup-password{grid-template-columns:minmax(0,1fr);gap:6px}}

@@ -69,13 +69,11 @@ const assert = require('node:assert/strict')
           await p.setViewportSize({ width, height: 870 })
           const input = await p.locator('#signup-secret').boundingBox(),
             rules = await p.locator('#signup-rules').boundingBox()
-          assert(
-            width === 375
-              ? rules.y >= input.y + input.height
-              : ar
-                ? rules.x + rules.width <= input.x
-                : rules.x >= input.x + input.width,
-          )
+          assert(rules.y >= input.y + input.height)
+          const start = box => ar ? box.x + box.width : box.x
+          assert(Math.abs(start(input) - start(rules)) < 1)
+          const rows = await p.locator('#signup-rules li').evaluateAll(nodes => nodes.map(n => n.offsetTop))
+          assert(rows[0] < rows[1] && rows[1] < rows[2])
           assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         }
         await p.setViewportSize({ width: ar ? 375 : 1280, height: 870 })
