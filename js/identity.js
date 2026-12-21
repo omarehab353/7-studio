@@ -17,14 +17,31 @@ function loadGoogle() {
     })
   return googleLoader
 }
+// Keep the pending nonce in this document only. Language changes redraw the button.
+let pendingChallenge
+function googleChallenge() {
+  if (!pendingChallenge || pendingChallenge.until <= Date.now()) {
+    const challenge = { until: Date.now() + 300000 }
+    challenge.result = requestStudio({ op: 'googleNonce' })
+      .then(async (response) => {
+        const { nonce } = await response.json()
+        if (!nonce) throw Error()
+        return nonce
+      })
+      .catch((error) => {
+        if (pendingChallenge === challenge) pendingChallenge = null
+        throw error
+      })
+    pendingChallenge = challenge
+  }
+  return pendingChallenge.result
+}
 async function initGoogle() {
   const box = $('#googleButton'),
     mode = box.dataset.mode
   const role = session()?.role || authRole(route[1])
   try {
-    const [response] = await Promise.all([requestStudio({ op: 'googleNonce' }), loadGoogle()])
-    const { nonce } = await response.json()
-    if (!nonce) throw Error()
+    const [nonce] = await Promise.all([googleChallenge(), loadGoogle()])
     if (!box.isConnected) return
     const api = window.google.accounts.id
     api.initialize({
@@ -33,6 +50,7 @@ async function initGoogle() {
       auto_select: false,
       callback: async ({ credential }) => {
         if (!box.isConnected) return
+        pendingChallenge = null
         async function finish(values = {}) {
           const ok = await syncStudio({
             op: mode === 'linkGoogle' ? mode : 'google',

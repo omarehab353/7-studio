@@ -247,6 +247,13 @@ async function run() {
       })
       assert.equal((await post(op, r)).code, 'throttle')
     }
+    await transaction((d) => {
+      d.limits = []
+      for (let i = 0; i < 60; i++)
+        require('../database/identity.cjs').limit(d, 'nonce:127.0.0.1', 60, 60000)
+    })
+    assert.equal((await post('googleNonce')).code, 'throttle')
+    assert.equal((await post('login', { ...user, password: randomUUID() })).code, 'login')
     console.log('Opt-in notification and login/signup throttling passed')
     console.log(
       'Recovery, atomic consumption, session revocation, Google verification and roles passed with isolated provider fixtures',

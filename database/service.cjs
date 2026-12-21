@@ -335,6 +335,8 @@ module.exports = async (req, res) => {
           ? req.headers['x-vercel-forwarded-for'] || req.socket.remoteAddress
           : req.socket.remoteAddress
       const allowed = await transaction((d) => {
+        // Rendering a Google button must never exhaust the login/signup budget.
+        if (op === 'googleNonce') return identity.limit(d, 'nonce:' + source, 60, 60000)
         if (!identity.limit(d, 'auth:' + source, 60, 60000)) return false
         return (
           !['login', 'register'].includes(op) ||
