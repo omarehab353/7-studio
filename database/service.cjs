@@ -1,3 +1,5 @@
+const notify = require('./notify.cjs')
+const discount = require('./discount.cjs')
 const loyalty = require('./loyalty.cjs')
 const fields = require('./fields.cjs')
 const { randomUUID: uid, randomBytes, createHash, pbkdf2, timingSafeEqual } = require('node:crypto')
@@ -37,7 +39,13 @@ function view(d, u) {
         favorites: fields.ids(p.favorites),
         rewards: fields.rewards(p.rewards),
         ...(p.role === 'customer'
-          ? { transactions: loyalty.history(d, p), balance: loyalty.balance(d, p) }
+          ? {
+              ...(d.rewardLinks?.some((l) => l.user === p.id && l.discountCode)
+                ? { codes: discount.wallet(d, p.id) }
+                : {}),
+              transactions: loyalty.history(d, p),
+              balance: loyalty.balance(d, p),
+            }
           : {}),
         googleLinked: Boolean(p.googleSub),
       }
@@ -83,7 +91,10 @@ function view(d, u) {
     shops,
     users,
     barbers,
-    bookings: bookings.map(fields.booking),
+    bookings: bookings.map((b) => ({
+      ...fields.booking(b),
+      ...(b.user === u?.id ? fields.pick(b, 'discountCode') : {}),
+    })),
     branches: fields.rows(visible('branches', 'branch'), fields.branch),
     services: fields.rows(visible('services', 'service'), fields.service),
   }
@@ -216,6 +227,7 @@ function booking(d, u, { id, op, r, status }) {
       b && u.role === 'business_owner' && by(d.shops, b.shop).owner === u.id && number(status, 1, 3),
       'denied',
     )
+    if (status === 2) discount.restore(d, b)
     b.status = status
     if (status === 1) b.completedAt = Date.now()
     return
@@ -226,6 +238,7 @@ function booking(d, u, { id, op, r, status }) {
   if (b) {
     check(cairoInstant(b.date, b.time) - Date.now() > by(d.shops, b.shop).policy * 3600000, 'policy')
     if (op === 'cancel') {
+      discount.restore(d, b)
       b.status = 2
       return
     }
@@ -249,9 +262,10 @@ function booking(d, u, { id, op, r, status }) {
     check(b.time !== r.time || b.date !== r.date)
     ;(b.history ??= []).push({ date: b.date, time: b.time, changedAt: Date.now() })
     Object.assign(b, { date: r.date, time: r.time })
-  } else
+  } else {
+    const bookingId = uid()
     d.bookings.push({
-      id: uid(),
+      id: bookingId,
       user: u.id,
       barber: p.id,
       branch: branch.id,
@@ -259,11 +273,15 @@ function booking(d, u, { id, op, r, status }) {
       service: v.id,
       title: v.name,
       price: v.price,
+      ...(r.discountCode !== undefined
+        ? discount.calculate(d, u, r.discountCode, v.id, check, bookingId, r.discountRevision)
+        : {}),
       duration: v.duration,
       date: r.date,
       time: r.time,
       status: 0,
     })
+  }
 }
 function profile(d, u, r) {
   check(
@@ -309,7 +327,23 @@ module.exports = async (req, res) => {
     const client = browserSession(req)
     check(client.allowed, 'denied')
     const hash = digest(client.value)
-    let renew = false
+    let renew = false,
+      confirmation
+    if (['register', 'login', 'google', 'linkGoogle', 'googleNonce'].includes(op)) {
+      const source =
+        process.env.VERCEL === '1'
+          ? req.headers['x-vercel-forwarded-for'] || req.socket.remoteAddress
+          : req.socket.remoteAddress
+      const allowed = await transaction((d) => {
+        if (!identity.limit(d, 'auth:' + source, 60, 60000)) return false
+        return (
+          !['login', 'register'].includes(op) ||
+          typeof r.email !== 'string' ||
+          identity.limit(d, op + ':' + r.email.trim().toLowerCase(), 10, 600000)
+        )
+      })
+      if (!allowed) return res.status(429).json({ code: 'throttle' })
+    }
     if (op === 'googleNonce') return res.json(await identity.challenge())
     if (op === 'forgot') {
       check(identity.features().reset, 'mail')
@@ -358,7 +392,7 @@ module.exports = async (req, res) => {
       await media('put', staged, bytes)
     }
     // Repeat under lock only when a load needs to persist a slug or renew a cookie.
-    const run = ['picture', 'giftInfo', 'load'].includes(op)
+    const run = ['picture', 'quote', 'giftInfo', 'load'].includes(op)
       ? async (work) => {
           const retry = Symbol()
           const snapshot = await read((d) => {
@@ -456,6 +490,7 @@ module.exports = async (req, res) => {
       }
       if (!auth && !['load', 'logout'].includes(op)) {
         check(u, 'denied')
+        if (op === 'quote') return discount.calculate(d, u, r.discountCode, r.service, check)
         if (op === 'claimGift') loyalty.claim(d, r.key, u, check)
         else if (op === 'profile') {
           const previous = u.email
@@ -494,7 +529,10 @@ module.exports = async (req, res) => {
           const cost = [100, 250][id]
           check(u.role === 'customer' && number(id, 0, 1) && loyalty.balance(d, u) >= cost)
           u.rewards.push({ at: Date.now(), cost, i: id, date: cairoDay() })
-        } else booking(d, u, req.body)
+        } else {
+          booking(d, u, req.body)
+          if (op === 'book' && !id) confirmation = notify.confirmation(d, u, d.bookings.at(-1), r)
+        }
         if (image !== undefined) {
           check(
             target &&
@@ -508,6 +546,10 @@ module.exports = async (req, res) => {
       return { data: view(d, u), user: u?.id, token, features: identity.features() }
     })
     staged = null
+    if (confirmation)
+      require('@vercel/functions').waitUntil(
+        notify.deliver(confirmation).catch(() => console.error('Booking email delivery failed')),
+      )
     if (removed) await media('delete', removed).catch(() => {})
     if (op === 'picture') return res.type('webp').send(await media('get', id))
     if (client.browser) {

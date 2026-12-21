@@ -33,7 +33,10 @@ function barber(p) {
 }
 function booking(b) {
   return {
-    ...pick(b, 'id user shop branch barber service title price duration date time status'),
+    ...pick(
+      b,
+      'id user shop branch barber service title price duration date time status originalPrice discount discountType discountValue',
+    ),
     ...(b.history ? { history: rows(b.history, 'date time changedAt') } : {}),
   }
 }

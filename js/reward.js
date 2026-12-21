@@ -1,3 +1,34 @@
+messages.discount = 'This code is unavailable for this service.|هذا الكود غير صالح لهذه الخدمة'
+messages.points = 'Not enough points.|رصيد النقاط غير كافٍ'
+messages.throttle = 'Too many attempts. Please try again later.|محاولات كثيرة، حاول لاحقاً'
+function offerLabel(l) {
+  return l.kind === 'fixed' ? money(l.value) : l.value + '%'
+}
+function codeWallet(c) {
+  const states = {
+    used: 'Used|مستخدم',
+    expired: 'Expired|منتهي',
+    disabled: 'Disabled|معطل',
+    available: 'Available|متاح',
+  }
+  return !c.codes?.length
+    ? ''
+    : `<h2>${t('Discount codes|أكواد الخصم')}</h2>` +
+        c.codes
+          .map(
+            (l, i) =>
+              `<div class="panel stack"><strong>${esc(l.title)} · ${offerLabel(l)}</strong><small>${t(states[l.state])} · ${l.expires ? pretty(l.expires) : t('No expiry|بلا انتهاء')}</small><code dir="ltr" style="overflow-wrap:anywhere">${esc(l.discountCode)}</code>${l.state === 'available' ? btn('copyDiscount ' + i, t('Copy code|نسخ الكود')) : ''}</div>`,
+          )
+          .join('')
+}
+actions.copyDiscount = async (i) => {
+  try {
+    await navigator.clipboard.writeText(customer().codes[i].discountCode)
+    notice('Code copied|تم نسخ الكود')
+  } catch {
+    notice('Select the code to copy it manually.|حدد الكود لنسخه يدوياً')
+  }
+}
 const giftStates = {
   redeemed: 'This reward has already been claimed.|تم استلام المكافأة بالفعل',
   expired: 'This reward expired.|انتهت صلاحية المكافأة',
@@ -49,18 +80,23 @@ async function showGift() {
       ? `<h1>${t('Sign in to claim your reward|سجل الدخول لاستلام المكافأة')}</h1>${link('login/customer', t('Login|دخول'), 'gold')}${link('register/customer', t('Register|تسجيل'))}`
       : !customer()
         ? t('Sign in as a customer to claim this reward.|سجل الدخول كعميل لاستلام المكافأة')
-        : `<h1>${esc(g.title)}</h1><strong>${g.points} ${t('points|نقطة')}</strong>${g.expires ? esc(g.expires) : ''}${btn('claimGift', t('Claim Reward|استلم المكافأة'), 'gold')}`
+        : `<h1>${esc(g.title)}</h1><strong>${g.kind ? offerLabel(g) + ' · ' + t('Spend |استخدم ') : ''}${g.points} ${t('points|نقطة')}</strong>${g.expires ? esc(g.expires) : ''}${btn('claimGift', t('Claim Reward|استلم المكافأة'), 'gold')}`
   } catch {
     box.textContent = t(messages.server)
   }
 }
 actions.claimGift = async () => {
   if (!customer() || saving) return
+  const count = customer().codes?.length || 0
   const key = sessionStorage.pendingGift
   if (await syncStudio({ op: 'claimGift', r: { key } })) {
     delete sessionStorage.pendingGift
     go('customer/loyalty')
-    notice('Reward claimed. Points added!|تم استلام المكافأة وإضافة النقاط')
+    notice(
+      customer().codes?.length > count
+        ? 'Your discount code is ready|كود الخصم جاهز'
+        : 'Reward claimed. Points added!|تم استلام المكافأة وإضافة النقاط',
+    )
   } else if ($('#gift')) showGift()
 }
 window.addEventListener('hashchange', () => {

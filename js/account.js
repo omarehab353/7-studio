@@ -47,7 +47,7 @@ async function syncStudio(payload) {
     const response = await requestStudio(payload)
     const { data, user, code, features } = await response.json()
     if (!response.ok) {
-      if (['slot', 'changed', 'policy', 'denied'].includes(code)) {
+      if (['slot', 'changed', 'policy', 'denied', 'discount'].includes(code)) {
         const latest = await (await requestStudio({ op: 'load' })).json()
         if (latest.data) {
           Object.assign(db, latest.data)

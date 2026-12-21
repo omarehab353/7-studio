@@ -226,6 +226,28 @@ async function run() {
       ]
     })
     assert.equal((await post('reset', { ...request, token, password })).code, 'expired')
+    const notify = require('../database/notify.cjs')
+    const state = {},
+      booking = { date: '2099-01-01', time: 615, price: 112.5 }
+    assert.equal(notify.confirmation(state, user, booking, {}), undefined)
+    let receipt
+    delivery = (m) => {
+      receipt = m
+    }
+    await notify.deliver(notify.confirmation(state, user, booking, { notify: true }))
+    assert.equal(receipt.to.address, user.email)
+    assert.match(receipt.text, /112\.5 EGP/)
+    assert.match(receipt.text, /10:15/)
+    for (const op of ['login', 'register']) {
+      const r = { ...user, email: 'quota@example.invalid' }
+      await transaction((d) => {
+        d.limits = []
+        for (let i = 0; i < 10; i++)
+          require('../database/identity.cjs').limit(d, op + ':' + r.email, 10, 600000)
+      })
+      assert.equal((await post(op, r)).code, 'throttle')
+    }
+    console.log('Opt-in notification and login/signup throttling passed')
     console.log(
       'Recovery, atomic consumption, session revocation, Google verification and roles passed with isolated provider fixtures',
     )

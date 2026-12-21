@@ -30,7 +30,12 @@ async function check() {
  OR NOT EXISTS(SELECT 1 FROM staff p JOIN branches l ON l.x->>'id'=p.x->>'branch' JOIN services s ON s.x->>'shop'=l.x->>'shop'
  WHERE p.x->>'id'=b.x->>'barber' AND l.x->>'id'=b.x->>'branch' AND s.x->>'id'=b.x->>'service' AND l.x->>'shop'=b.x->>'shop')) AS booking_references,
  NOT EXISTS(SELECT 1 FROM (SELECT start_at,lag(start_at+duration) OVER(PARTITION BY barber ORDER BY start_at) AS prior_end FROM times) a WHERE prior_end>start_at) AS no_overlaps,
- NOT EXISTS(SELECT 1 FROM links l WHERE (SELECT count(*) FROM entries e WHERE e.x->>'link'=l.x->>'id') <> CASE WHEN l.x ? 'claimedAt' THEN 1 ELSE 0 END) AS single_claims
+ NOT EXISTS(SELECT 1 FROM links l WHERE (SELECT count(*) FROM entries e WHERE e.x->>'link'=l.x->>'id') <> CASE WHEN l.x ? 'claimedAt' THEN 1 ELSE 0 END) AS single_claims,
+ NOT EXISTS(SELECT 1 FROM links WHERE x ? 'discountCode' GROUP BY x->>'discountCode' HAVING count(*)>1) AS unique_codes,
+ NOT EXISTS(SELECT 1 FROM bookings b WHERE b.x ? 'discountCode' AND (
+ (b.x->>'price')::numeric+(b.x->>'discount')::numeric<>(b.x->>'originalPrice')::numeric
+ OR (b.x->>'price')::numeric<0 OR NOT EXISTS(SELECT 1 FROM links l WHERE l.x->>'discountCode'=b.x->>'discountCode'
+ AND l.x->>'user'=b.x->>'user' AND l.x ? 'claimedAt' AND (b.x->>'status'='2' OR l.x->>'booking'=b.x->>'id')))) AS discount_bookings
  `)
     await client.query('COMMIT')
     for (const [name, ok] of Object.entries(result.rows[0])) {

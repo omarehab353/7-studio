@@ -22,7 +22,10 @@ function adminView(d) {
   const now = Date.now()
   return {
     rewardLinks: (d.rewardLinks || []).map((x) => ({
-      ...fields.pick(x, 'id key title points awarded expires user claimedAt createdAt'),
+      ...fields.pick(
+        x,
+        'id key title points kind value disabled awarded expires user claimedAt createdAt',
+      ),
       state: loyalty.status(x),
     })),
     users: d.users.map((u) => ({

@@ -214,8 +214,8 @@ function dashboard({ $, t, ar, send, credentials }) {
         .map((x) =>
           card(
             esc(x.title) + ' · ' + t(names[x.state]),
-            `<strong>${x.points} ${t('points|نقطة')}</strong><p>${date(x.createdAt)} · ${x.expires ? t('Valid through|صالح حتى') + ' ' + esc(x.expires) : t('No expiry|بدون انتهاء')}</p><input readonly aria-label="URL" dir="ltr" value="${esc(location.origin + '/reward#key=' + x.key)}"><button data-copy>${t('Copy URL|نسخ الرابط')}</button>
- ${x.state === 'redeemed' ? `<p>${label(get('users', x.user))} · ${esc(get('users', x.user)?.email)} · ${date(x.claimedAt)} · +${x.awarded}</p>` : x.state === 'expired' ? '' : button(x.state === 'active' ? 'disableGift' : 'enableGift', 'rewardLinks', x.id, x.state === 'active' ? 'Disable|تعطيل' : 'Enable|تفعيل')}`,
+            `<strong>${x.kind ? x.value + (x.kind === 'fixed' ? t(' EGP| ج.م') : '%') + ' · −' : ''}${x.points} ${t('points|نقطة')}</strong><p>${date(x.createdAt)} · ${x.expires ? t('Valid through|صالح حتى') + ' ' + esc(x.expires) : t('No expiry|بدون انتهاء')}</p><input readonly aria-label="URL" dir="ltr" value="${esc(location.origin + '/reward#key=' + x.key)}"><button data-copy>${t('Copy URL|نسخ الرابط')}</button>
+ ${x.state === 'redeemed' ? `<p>${label(get('users', x.user))} · ${esc(get('users', x.user)?.email)} · ${date(x.claimedAt)} · ${x.awarded > 0 ? '+' : ''}${x.awarded}</p>${x.kind ? button(x.disabled ? 'enableGift' : 'disableGift', 'rewardLinks', x.id, x.disabled ? 'Enable|تفعيل' : 'Disable|تعطيل') : ''}` : x.state === 'expired' ? '' : button(x.state === 'active' ? 'disableGift' : 'enableGift', 'rewardLinks', x.id, x.state === 'active' ? 'Disable|تعطيل' : 'Enable|تفعيل')}`,
           ),
         )
         .join('')
@@ -435,7 +435,7 @@ ${[1, 2].includes(tab) ? `<select id="state" aria-label="${t('Status|الحال�
       plan = a.plan
     const extra =
       a.action === 'createGift'
-        ? `<label>${t('Reward name|اسم المكافأة')}<input name="title" required maxlength="120"></label><label>${t('Points|النقاط')}<input name="points" type="number" required min="1" max="1000000"></label><label>${t('Valid through (Cairo, optional)|صالح حتى (القاهرة، اختياري)')}<input name="expires" type="date" min="${today}"></label>`
+        ? `<label>${t('Reward name|اسم المكافأة')}<input name="title" required maxlength="120"></label><label>${t('Reward type|نوع المكافأة')}<select name="kind"><option value="">${t('Award points|منح نقاط')}</option><option value="percent">${t('Discount %|خصم %')}</option><option value="fixed">${t('Discount EGP|خصم ج.م')}</option></select></label><div id="offer" hidden><label>${t('Discount value|قيمة الخصم')}<input name="value" type="number" min="0.01" step="0.01"></label><label><input type="checkbox" name="disabled">${t('Start disabled|معطل مبدئياً')}</label></div><label>${t('Points awarded or required for discount|النقاط الممنوحة أو المطلوبة للخصم')}<input name="points" type="number" required min="1" max="1000000"></label><label>${t('Valid through (Cairo, optional)|صالح حتى (القاهرة، اختياري)')}<input name="expires" type="date" min="${today}"></label>`
         : a.action === 'adjust'
           ? `<label>${t('Signed points (+ add / − deduct)|النقاط (موجب للإضافة وسالب للخصم)')}<input type="number" name="points" min="-1000000" max="1000000" required></label>`
           : a.action === 'transfer'
@@ -459,6 +459,14 @@ ${[1, 2].includes(tab) ? `<select id="state" aria-label="${t('Status|الحال�
     dialog.innerHTML = `<form><h2>${t(a.title)} · ${esc(get(a.table || 'users', a.id)?.title) || label(get(a.table || 'users', a.id))}</h2>${extra}${['settings', 'createGift', 'disableGift', 'enableGift', 'transfer'].includes(a.action) ? '' : `<label>${t('Private reason or note|السبب أو ملاحظة خاصة')}<textarea name="note" maxlength="${a.action === 'adjust' ? 500 : 1000}" ${['suspend', 'note', 'adjust'].includes(a.action) ? 'required' : ''}></textarea></label>`}${credentials}<p role="alert"></p><div class="row"><button class="active">${t('Confirm change|تأكيد التغيير')}</button><button type="button" id="cancel">${t('Cancel|إلغاء')}</button></div></form>`
     $('#cancel').onclick = () => dialog.close()
     dialog.onclose = () => dialog.replaceChildren()
+    const kind = dialog.querySelector('[name=kind]')
+    if (kind)
+      kind.onchange = () => {
+        const value = dialog.querySelector('[name=value]')
+        dialog.querySelector('#offer').hidden = !kind.value
+        value.required = !!kind.value
+        value.max = kind.value === 'percent' ? '100' : ''
+      }
     dialog.querySelector('form').onsubmit = async (e) => {
       e.preventDefault()
       const data = Object.fromEntries(new FormData(e.target))

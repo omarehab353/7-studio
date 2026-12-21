@@ -129,6 +129,16 @@ async function run() {
       await page.waitForSelector('dialog', { state: 'hidden' })
       await page.waitForFunction(() => !document.querySelector('#message').textContent)
     }
+    await require('./discount.cjs')({
+      root,
+      page,
+      browser,
+      customer,
+      owner,
+      transaction,
+      password,
+      post,
+    })
     await page.click('[data-tab="3"]')
     await change('#results button', { note: 'Private reason' })
     assert.equal((await book()).code, 'closed')

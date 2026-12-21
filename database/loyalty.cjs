@@ -20,7 +20,9 @@ function preview(d, key, u) {
     state = status(link)
   return {
     state,
-    ...(state === 'active' && u?.role === 'customer' ? pick(link, 'title points expires') : {}),
+    ...(state === 'active' && u?.role === 'customer'
+      ? pick(link, 'title points expires kind value')
+      : {}),
   }
 }
 function record(d, user, amount, reason, actor, link) {
@@ -33,7 +35,15 @@ function claim(d, key, u, check) {
   const link = lookup(d, key),
     state = status(link)
   check(state === 'active', 'gift_' + state)
-  const entry = record(d, u.id, link.points, link.title, null, link.id)
+  if (link.kind) {
+    check(balance(d, u) >= link.points, 'points')
+    let code
+    do {
+      code = randomBytes(16).toString('hex').toUpperCase()
+    } while (d.rewardLinks.some((l) => l.discountCode === code))
+    link.discountCode = code
+  }
+  const entry = record(d, u.id, link.kind ? -link.points : link.points, link.title, null, link.id)
   Object.assign(link, { user: u.id, claimedAt: entry.at, awarded: entry.amount })
 }
 function history(d, u, admin = false) {
@@ -77,6 +87,19 @@ function manage(d, v, admin) {
       expires,
       createdAt: Date.now(),
     }
+    if (v.kind) {
+      const value = Number(v.value)
+      if (
+        !['percent', 'fixed'].includes(v.kind) ||
+        !['string', 'number'].includes(typeof v.value) ||
+        !(value > 0) ||
+        !Number.isSafeInteger(Math.round(value * 100)) ||
+        Math.round(value * 100) / 100 !== value ||
+        (v.kind === 'percent' && value > 100)
+      )
+        return false
+      Object.assign(link, { kind: v.kind, value, disabled: v.disabled === 'on' || v.disabled === true })
+    }
     ;(d.rewardLinks ??= []).push(link)
     return link.id
   }
@@ -95,7 +118,8 @@ function manage(d, v, admin) {
     return u.id
   }
   const link = d.rewardLinks?.find((x) => x.id === v.id)
-  if (!link || !['disabled', 'active'].includes(status(link))) return false
+  if (!link || (!['disabled', 'active'].includes(status(link)) && !(link.kind && link.claimedAt)))
+    return false
   link.disabled = v.action === 'disableGift'
   return link.id
 }

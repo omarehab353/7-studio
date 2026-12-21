@@ -353,7 +353,48 @@ function booking([, id, bid, vid, pid, date, time], params) {
       step = 5
       title = 'Review appointment|راجع الموعد'
       back = datePath + '/' + date + suffix
-      body = `<div class="panel"><h3>${old ? t('New time|الموعد الجديد') + ' · ' : ''}${pretty(date)} · ${clock(+time)}</h3><p>${customer() ? avatar(customer()) + label(customer()) + ' · ' : ''}${v.duration} ${t('min|دقيقة')}</p><b>${money(v.price)}</b><p>${policy(shop)}</p></div>${btn('confirm', t(old ? 'Confirm reschedule|تأكيد تغيير الموعد' : customer() ? 'Confirm booking|تأكيد الحجز' : 'Log in to confirm booking|سجّل الدخول لتأكيد الحجز'), 'gold')}`
+      body = `<div class="panel"><h3>${old ? t('New time|الموعد الجديد') + ' · ' : ''}${pretty(date)} · ${clock(+time)}</h3><p>${customer() ? avatar(customer()) + label(customer()) + ' · ' : ''}${v.duration} ${t('min|دقيقة')}</p><b>${money(v.price)}</b><p>${policy(shop)}</p></div>`
+      const confirmationButton = `${btn('confirm', t(old ? 'Confirm reschedule|تأكيد تغيير الموعد' : customer() ? 'Confirm booking|تأكيد الحجز' : 'Log in to confirm booking|سجّل الدخول لتأكيد الحجز'), 'gold')}`
+      let applied
+      const codes =
+        !old &&
+        customer()?.codes?.filter(
+          (l) => l.state === 'available' && (l.kind !== 'fixed' || l.value <= v.price),
+        )
+      if (codes?.length && v.price > 0) {
+        body += `<div class="panel stack"><label>${t('Discount code|كود الخصم')}<select name="discountChoice" style="max-width:100%;width:100%"><option value="">${t('None|بدون')}</option>${codes.map((l, i) => `<option value="${i}">${esc(l.title)} · ${offerLabel(l)} · ${l.discountCode.slice(-6)}</option>`).join('')}</select></label><div id="quote" aria-live="polite"></div></div>`
+        changes.discountChoice = async (el) => {
+          const selected = el.value,
+            box = $('#quote'),
+            confirm = $('[data-do="confirm"]')
+          applied = undefined
+          confirm.disabled = !!selected
+          box.textContent = ''
+          if (!selected) return
+          const discountCode = codes[selected].discountCode
+          try {
+            const response = await requestStudio({ op: 'quote', r: { service: v.id, discountCode } })
+            const q = await response.json()
+            if (!el.isConnected || selected !== el.value) return
+            if (!response.ok) throw Error()
+            applied = { discountCode, discountRevision: q.discountRevision }
+            box.textContent =
+              t('Discount|الخصم') +
+              ' −' +
+              money(q.discount) +
+              ' · ' +
+              t('Total|الإجمالي') +
+              ' ' +
+              money(q.price)
+            confirm.disabled = false
+          } catch {
+            box.textContent = t(messages.discount)
+          }
+        }
+      }
+      if (hosted && customer() && !old && providers.reset)
+        body += `<label><input type="checkbox" id="notifyBooking"> ${t('Email me a booking confirmation|أرسل لي تأكيد الحجز بالبريد الإلكتروني')}</label>`
+      body += confirmationButton
       actions.confirm = async () => {
         if (!customer()) {
           if (owner()) return go(landing())
@@ -376,7 +417,13 @@ function booking([, id, bid, vid, pid, date, time], params) {
             !(await syncStudio({
               op: 'book',
               id: old?.id,
-              r: { ...item, previous: old?.date + '/' + old?.time },
+              r: {
+                ...item,
+                notify: !!$('#notifyBooking')?.checked,
+                ar,
+                ...applied,
+                previous: old?.date + '/' + old?.time,
+              },
             }))
           )
             return

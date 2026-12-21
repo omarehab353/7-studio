@@ -20,7 +20,7 @@ function details(b) {
   const s = find('shops', b.shop),
     p = find('barbers', b.barber)
   return `<div class="identity">${avatar(s, true)}<div><b>${label(s)}</b><small>${label(find('branches', b.branch))}</small></div></div>
- <p>${esc(t(b.title))} · ${money(b.price)} · <span class="status s${b.status}">${t(statuses[b.status])}</span></p>
+ <p>${esc(t(b.title))} · ${b.discount ? '<s>' + money(b.originalPrice) + '</s> − ' + money(b.discount) + ' = ' : ''}${money(b.price)} · <span class="status s${b.status}">${t(statuses[b.status])}</span></p>
  <p>${pretty(b.date)} · ${clock(b.time)} – ${clock((b.time + b.duration) % 1440) + (b.time + b.duration >= 1440 ? t(' next day| اليوم التالي') : '')}</p><div class="identity">${avatar(p)}${label(p)}</div>`
 }
 function customerContact(u) {
@@ -156,6 +156,7 @@ function customerPage(key = 'overview') {
     case 'loyalty':
       content =
         stats([['Points balance|رصيد النقاط', balance(c)]]) +
+        codeWallet(c) +
         `<p>${t('Earn 50 points per completed visit.|احصل على 50 نقطة لكل زيارة مكتملة.')}</p><h2>${t('Available rewards|المكافآت المتاحة')}</h2>
         ${rewards.map(([name, cost], i) => `<div class="row panel">${t(name)}${btn('redeem ' + i, t('Redeem|استبدال') + ' · ' + cost, '', balance(c) < cost ? 'disabled' : '')}</div>`).join('')}
         ${transactionList(c)}
