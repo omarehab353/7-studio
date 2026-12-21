@@ -41,6 +41,19 @@ async function run() {
       role: 'customer',
       password: randomUUID() + 'X2!',
     }
+    for (const role of ['customer', 'business_owner']) {
+      const details = { ...user, role, businessName: 'Test', email: role + '-rules@example.invalid' }
+      for (const password of ['abc1234', 'abcdefgh', '12345678']) {
+        assert.equal((await post('register', { ...details, password })).code, 'weak')
+      }
+      for (const [i, password] of ['abcdefg1', 'longpassword12', 'أبجدية١٢'].entries()) {
+        const entry = { ...details, email: i + details.email, password }
+        const created = await post('register', entry)
+        assert(created.user)
+        assert.equal((await post('login', entry)).user, created.user)
+      }
+    }
+    console.log('Both roles passed registration password boundaries and login')
     const account = await post('register', user)
     assert(account.token)
     assert.equal((await post('register', user)).code, 'email')

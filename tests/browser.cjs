@@ -129,7 +129,6 @@
       await click('[data-do="choose ' + (role === 'owner' ? 'business_owner' : 'customer') + '"]')
       await p.fill('[name=name]', 'Example')
       await p.fill('[name=phone]', '0501112233')
-      await p.fill('[name=confirmPassword]', 'Validabc123!')
       if (role === 'owner') await p.fill('[name=businessName]', 'Example Salon')
       const sign = async () => {
         await p.fill('[name=email]', role + '@example.org')

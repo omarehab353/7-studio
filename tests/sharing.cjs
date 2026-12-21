@@ -106,7 +106,6 @@ const parse = require('../js/maps.js')
       phone: '01001234567',
       email: 'sample@example.net',
       password: 'Validabc123!',
-      confirmPassword: 'Validabc123!',
     }))
       await p.fill('[name=' + key + ']', val)
     await click('#auth .gold')

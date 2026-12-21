@@ -42,16 +42,49 @@ const assert = require('node:assert/strict')
         await click('[data-do=choose]')
         await click(choose)
         assert.equal(await count('[name=businessName]'), Number(business))
-        assert.equal(await count('#auth input:required'), business ? 6 : 5)
+        assert.equal(await count('#auth input:required'), business ? 5 : 4)
         await p.fill('[name=name]', 'Test User')
         await p.fill('[name=phone]', '01001234567')
         await p.fill('[name=email]', role + '@example.net')
-        await p.fill('[name=password]', 'Validabc123!')
-        await p.fill('[name=confirmPassword]', 'Wrong123')
+        assert.equal(await count('[name=confirmPassword]'), 0)
+        assert.equal(await count('#signup-rules .met'), 0)
+        const password = business ? 'longpassword12' : 'abcdefg1'
+        for (const [value, expected] of [
+          ['abc1234', '011'],
+          ['abcdefgh', '110'],
+          ['12345678', '101'],
+          ['أبجدية١٢', '111'],
+          [password, '111'],
+        ]) {
+          await p.fill('[name=password]', value)
+          assert.equal(
+            await p
+              .locator('#signup-rules li')
+              .evaluateAll((nodes) => nodes.map((n) => Number(n.classList.contains('met'))).join('')),
+            expected,
+          )
+          assert.equal(await p.isDisabled('#auth .gold'), expected !== '111')
+        }
+        for (const width of [375, 1280]) {
+          await p.setViewportSize({ width, height: 870 })
+          const input = await p.locator('#signup-secret').boundingBox(),
+            rules = await p.locator('#signup-rules').boundingBox()
+          assert(
+            width === 375
+              ? rules.y >= input.y + input.height
+              : ar
+                ? rules.x + rules.width <= input.x
+                : rules.x >= input.x + input.width,
+          )
+          assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        }
+        await p.setViewportSize({ width: ar ? 375 : 1280, height: 870 })
+        for (const type of ['text', 'password']) {
+          await click('[data-do=reveal]')
+          assert.equal(await p.getAttribute('#signup-secret', 'type'), type)
+          assert.equal(await p.inputValue('#signup-secret'), password)
+        }
         if (business) await p.fill('[name=businessName]', 'Test Studio')
-        await click('#auth .gold')
-        await p.waitForSelector('#auth [role=alert]')
-        await p.fill('[name=confirmPassword]', 'Validabc123!')
         await click('#auth .gold')
         await p.waitForSelector('.dashboard')
         assert.equal(await p.evaluate(() => currentRole()), role)
@@ -75,7 +108,7 @@ const assert = require('node:assert/strict')
         if (!business) await p.screenshot({ path: 'samples/login-' + (ar ? 'ar' : 'en') + '.png' })
         await click('[data-do="choose ' + (business ? 'customer' : 'business_owner') + '"]')
         await p.fill('[name=email]', role + '@example.net')
-        await p.fill('[name=password]', 'Validabc123!')
+        await p.fill('[name=password]', password)
         await click('#auth .gold')
         await p.waitForSelector('#auth [role=alert]')
         assert.equal(
@@ -94,7 +127,7 @@ const assert = require('node:assert/strict')
         assert.equal(await count('[name=businessName]'), Number(business))
         await click('#auth a[href="/login/' + prefix + '"]')
         await p.fill('[name=email]', role + '@example.net')
-        await p.fill('[name=password]', 'Validabc123!')
+        await p.fill('[name=password]', password)
         await click('#auth .gold')
         await p.waitForSelector('.dashboard')
         assert.equal(await p.evaluate(() => currentRole()), role)
