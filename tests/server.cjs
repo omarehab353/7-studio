@@ -123,6 +123,7 @@ async function run() {
       if (role === 'owner') await p.fill('[name=businessName]', 'Elite')
       await p.fill('[name=password]', 'abc')
       assert(await p.isDisabled('#auth .gold'))
+      await p.fill('[name=confirmPassword]', password)
     }
     await p.fill('[name=email]', emailFor(role))
     await p.fill('[name=password]', password)

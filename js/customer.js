@@ -237,7 +237,9 @@ function auth(register, key) {
  <small>${hosted ? t('You stay signed in on this device. Log out on shared devices.|ستبقى مسجلاً على هذا الجهاز. سجّل الخروج عند استخدام جهاز مشترك.') : t('Local demo only. Use sample details and a test password.|تجربة محلية فقط. استخدم بيانات وكلمة مرور تجريبية.')}</small>
  ${register ? field('Full Name|الاسم الكامل', 'name') + phone() : ''}
  ${field('Email|البريد الإلكتروني', 'email', '', 'email', 'required autocomplete="email"')}
- ${register ? registrationPassword() : field('Password|كلمة المرور', 'password', '', 'password', 'required minlength="6" autocomplete="current-password"')}
+ ${field('Password|كلمة المرور', 'password', '', 'password', `required minlength="6" autocomplete="${register ? 'new' : 'current'}-password"`)}
+ ${register ? field('Confirm Password|تأكيد كلمة المرور', 'confirmPassword', '', 'password', 'required minlength="6" autocomplete="new-password"') : ''}
+ ${register ? passwordHelp() : ''}
  ${register && ownerForm ? field('Business Name|اسم النشاط التجاري', 'businessName') : ''}
  ${register ? '' : link('forgot/' + key, t('Forgot Password?|نسيت كلمة المرور؟'), 'plain')}
  ${register ? submit(title).replace('<button', '<button disabled') : submit(title)}
@@ -285,10 +287,15 @@ forms.auth = async (v) => {
   if (mode === 'register') {
     if (!/^\+?\d{7,15}$/.test(v.phone.replaceAll(' ', '')))
       return error('Enter a valid phone number.|أدخل رقم هاتف صحيحاً.')
-    if (!registrationChecks(v.password).every(Boolean)) return error(messages.weak)
+    if (!checks(v.password).every(Boolean)) return error(messages.weak)
+    if (v.password !== v.confirmPassword) {
+      form.elements.confirmPassword.focus()
+      return error('Passwords do not match.|كلمتا المرور غير متطابقتين.')
+    }
   }
   if (hosted) {
-    if (await syncStudio({ op: mode, r: { ...v, role } })) enterAccount(session())
+    if (await syncStudio({ op: mode, r: { ...v, role, confirmPassword: undefined } }))
+      enterAccount(session())
     return
   }
   const email = v.email.toLowerCase()

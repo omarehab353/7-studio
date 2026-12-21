@@ -21,8 +21,7 @@ const messages = {
   denied: 'Access denied. Sign in again.|غير مصرح. سجّل الدخول مجدداً.',
   login: 'Check your role, email and password.|تحقق من نوع الحساب والبريد وكلمة المرور.',
   role: 'Your account does not match the selected account type. Please choose the correct login option.|حسابك لا يتطابق مع نوع الحساب المحدد. يرجى اختيار خيار تسجيل الدخول الصحيح.',
-  weak: 'Use at least 8 characters including a letter and a number.|استخدم ٨ أحرف على الأقل، منها حرف ورقم.',
-  resetWeak: 'Meet all five password requirements.|استوفِ شروط كلمة المرور الخمسة.',
+  weak: 'Meet all five password requirements.|استوفِ شروط كلمة المرور الخمسة.',
   email: 'Email already used|البريد مستخدم بالفعل',
   slug: 'Invalid or reserved URL. Choose another name.|الرابط غير صالح أو محجوز. اختر اسماً آخر.',
   image:
@@ -31,6 +30,7 @@ const messages = {
   changed: 'Details changed. Review before confirming.|تغيرت البيانات. راجعها قبل التأكيد.',
   policy: 'The change period has ended.|انتهت مهلة التعديل.',
 }
+messages.resetWeak = messages.weak
 function requestStudio(payload) {
   return fetch('/api/studio', {
     method: 'POST',
@@ -202,25 +202,6 @@ async function applyPhoto(record) {
   }
   return box.upload
 }
-const signupRules = [
-  '8+ characters|٨ أحرف على الأقل',
-  'One letter|حرف واحد على الأقل',
-  'One number|رقم واحد على الأقل',
-]
-function registrationPassword() {
-  return `<div class="signup-password">
- <div><label for="signup-secret">${t('Password|كلمة المرور')}</label>
- <div class="secret-wrap"><input id="signup-secret" type="password" name="password" required minlength="8" maxlength="1024" autocomplete="new-password" aria-describedby="signup-rules">
- ${btn('reveal', t('Show|إظهار'), 'plain', 'aria-controls="signup-secret" aria-pressed="false"')}</div></div>
- <ul id="signup-rules" aria-live="polite">${signupRules.map((x) => `<li>${t(x)}</li>`).join('')}</ul></div>`
-}
-document.addEventListener('input', (e) => {
-  if (e.target.id !== 'signup-secret') return
-  const rules = registrationChecks(e.target.value)
-  const f = e.target.form
-  f.querySelectorAll('#signup-rules li').forEach((el, i) => el.classList.toggle('met', rules[i]))
-  f.querySelector('.gold').disabled = !rules.every(Boolean)
-})
 const requirements = [
   '10+ characters|١٠ أحرف على الأقل',
   'Uppercase A–Z|حرف كبير A–Z',
@@ -234,13 +215,6 @@ function passwordHelp() {
 actions.reveal = () => {
   const f = $('#auth') || $('#reset'),
     show = f.elements.password.type === 'password'
-  if (f.id === 'auth') {
-    f.elements.password.type = show ? 'text' : 'password'
-    const toggle = f.querySelector('[data-do=reveal]')
-    toggle.textContent = t(show ? 'Hide|إخفاء' : 'Show|إظهار')
-    toggle.setAttribute('aria-pressed', String(show))
-    return
-  }
   for (const input of [f.elements.password, f.elements.confirmPassword])
     input.type = show ? 'text' : 'password'
   $('[data-do=reveal]').textContent = t(

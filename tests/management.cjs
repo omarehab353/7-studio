@@ -81,6 +81,7 @@ module.exports = async ({
     if (mode === 'register') {
       await p.fill('[name=name]', 'Invite')
       await p.fill('[name=phone]', '00000000000')
+      await p.fill('[name=confirmPassword]', password)
     }
     await p.fill('[name=email]', 'invite@example.org')
     await p.fill('[name=password]', password)
