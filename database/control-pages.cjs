@@ -24,6 +24,33 @@ function start(csrf, mfa, initialize) {
           location.reload()
           return
         }
+        if (payload.action.endsWith('Delete')) {
+          const { code } = await r.json().catch(() => ({}))
+          const hints = {
+            phrase:
+              'Type DELETE ACCOUNT exactly, in uppercase with one space.|اكتب DELETE ACCOUNT بالضبط بحروف كبيرة ومسافة واحدة.',
+            email:
+              'The email does not match. Enter the account email shown above.|البريد غير مطابق. أدخل بريد الحساب الظاهر بالأعلى.',
+            expired:
+              'The five-minute confirmation expired. Close and start again.|انتهت مهلة الخمس دقائق. أغلق النافذة وابدأ من جديد.',
+            restart:
+              'The confirmation changed. Close, refresh and start again.|تغير التأكيد. أغلق النافذة وحدّث الصفحة وابدأ مجدداً.',
+            missing: 'Account no longer exists. Refresh the list.|الحساب لم يعد موجوداً. حدّث القائمة.',
+            shops: 'Transfer all shops before deleting this owner.|انقل كل الصالونات أولاً.',
+            bookings: 'Resolve active bookings first.|عالج الحجوزات النشطة أولاً.',
+          }
+          const hint =
+            hints[code] ||
+            (r.status === 403 || code === 'session'
+              ? 'Refresh and sign in again.|حدّث الصفحة وسجل الدخول مجدداً.'
+              : r.status >= 500
+                ? 'Could not verify the result. Refresh before retrying.|تعذر التحقق من النتيجة. حدّث الصفحة قبل المحاولة.'
+                : null)
+          if (hint) {
+            $('#message').textContent = t(hint)
+            return
+          }
+        }
         $('#message').textContent = t(
           r.status === 429
             ? 'Locked for 15 minutes.|محظور لمدة ١٥ دقيقة.'
@@ -240,11 +267,12 @@ function dashboard({ $, t, ar, send, credentials }) {
       [
         'typeDelete',
         'Verify target|تحقق من الحساب',
-        `<label>DELETE ACCOUNT<input name="phrase" autocomplete="off" required></label><label>${t('Target email|بريد الحساب')}<input name="email" type="email" autocomplete="off" required></label>`,
+        `<label>${t('Type the following exactly|اكتب العبارة التالية بالضبط')} <bdi dir="ltr">DELETE ACCOUNT</bdi><input name="phrase" dir="ltr" spellcheck="false" autocorrect="off" autocomplete="off" required></label><label>${t('Target email|بريد الحساب')}<input name="email" type="email" autocomplete="off" required></label>`,
       ],
       ['finalDelete', 'Permanently delete this account|حذف هذا الحساب نهائياً', ''],
     ]
-    let done = false
+    let done = false,
+      flow
     function step(i) {
       const [action, title, body] = steps[i]
       dialog.innerHTML = `<form><h2>${i + 1} / 5 · ${t(title)}</h2>${identity}${body}<p role="alert"></p><div class="row"><button type="button" id="cancel">${t('Cancel|إلغاء')}</button>${blocked ? '' : `<button class="active">${t(title)}</button>`}</div></form>`
@@ -255,23 +283,27 @@ function dashboard({ $, t, ar, send, credentials }) {
           data = Object.fromEntries(new FormData(f))
         if (f.elements.password) f.elements.password.value = ''
         e.submitter.disabled = true
-        const result = await send({ ...data, action, id: u.id, confirm: true })
+        const result = await send({ ...data, action, id: u.id, flow, confirm: true })
         if (!f.isConnected) return
         if (!result) {
           e.submitter.disabled = false
           f.querySelector('[role=alert]').textContent = $('#message').textContent
           return
         }
+        if (i === 0) flow = result.flow
         if (i === 4) {
           done = true
+          d.users = d.users.filter((x) => x.id !== u.id)
+          render()
           dialog.close()
-          await load()
+          if (await load())
+            $('#message').textContent = t('Account permanently deleted.|تم حذف الحساب نهائياً.')
         } else step(i + 1)
       }
     }
     dialog.onclose = () => {
       dialog.replaceChildren()
-      if (!done) send({ action: 'cancelDelete' })
+      if (!done && flow) send({ action: 'cancelDelete', flow })
     }
     step(0)
     dialog.showModal()
@@ -387,11 +419,14 @@ ${[1, 2].includes(tab) ? `<select id="state" aria-label="${t('Status|الحال�
     $('main').oninput = draw
     draw()
   }
+  let revision = 0
   async function load() {
+    const current = ++revision
     const next = await send({ action: 'load' })
-    if (next) {
+    if (next && current === revision) {
       d = next
       render()
+      return true
     }
   }
   function confirmAction(a) {

@@ -3,7 +3,7 @@ const deletion = require('./deletion.cjs')
 const fields = require('./fields.cjs')
 const { pbkdf2, randomBytes, timingSafeEqual, createHmac } = require('node:crypto')
 const { promisify } = require('node:util')
-const { transaction } = require('./store.cjs')
+const { transaction, read } = require('./store.cjs')
 const { digest } = require('./identity.cjs')
 const layouts = require('./control-pages.cjs')
 const random = () => randomBytes(32).toString('hex')
@@ -185,7 +185,7 @@ module.exports = async function control(req, res) {
   const active = (d) => d.adminSessions?.find((s) => s.hash === sessionHash && s.until > Date.now())
   try {
     if (req.method === 'GET') {
-      const logged = !!raw && (await transaction((d) => !!active(d)))
+      const logged = !!raw && (await read((d) => !!active(d)))
       const initial = logged ? raw : random()
       if (!logged) res.cookie(cookie, initial, { ...opts, maxAge: 600000 })
       return res
@@ -203,10 +203,10 @@ module.exports = async function control(req, res) {
     )
       return res.sendStatus(403)
     const v = req.body || {}
-    if (v.action === 'load' && (await transaction((d) => !!active(d) && !!d.pendingMedia?.length)))
+    if (v.action === 'load' && (await read((d) => !!active(d) && !!d.pendingMedia?.length)))
       await deletion.cleanup().catch(() => {})
     if (v.action === 'load' || v.action === 'logout') {
-      const result = await transaction((d) => {
+      const result = await (v.action === 'load' ? read : transaction)((d) => {
         if (!active(d)) return null
         if (v.action === 'logout') {
           d.adminSessions = d.adminSessions.filter((s) => s.hash !== sessionHash)
@@ -220,10 +220,12 @@ module.exports = async function control(req, res) {
       return res.json(result)
     }
     if (['reviewDelete', 'warnDelete', 'typeDelete', 'finalDelete', 'cancelDelete'].includes(v.action)) {
-      const code = await transaction((d) => (active(d) ? deletion.advance(d, active(d), v, name) : 401))
-      if (code !== 200) return res.sendStatus(code)
+      const result = await transaction((d) =>
+        active(d) ? deletion.advance(d, active(d), v, name) : { status: 401, code: 'session' },
+      )
+      if (result.status !== 200) return res.status(result.status).json({ code: result.code })
       if (v.action === 'finalDelete') await deletion.cleanup().catch(() => {})
-      return res.json({ ok: true })
+      return res.json({ ok: true, flow: result.flow })
     }
     const login = v.action === 'login'
     const check = await transaction((d) => {
@@ -269,6 +271,8 @@ module.exports = async function control(req, res) {
       }
       return 200
     })
+    if (typeof status === 'object')
+      return res.status(status.status).json(status.code ? { code: status.code } : { ok: true })
     if (status !== 200) return res.sendStatus(status)
     if (login) res.cookie(cookie, next, { ...opts, maxAge: 1800000 })
     return res.json({ ok: true })

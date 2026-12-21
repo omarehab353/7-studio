@@ -20,7 +20,7 @@ Object.assign(process.env, {
   GMAIL_USER: 'sender@example.invalid',
   APP_ORIGIN: 'https://example.invalid',
 })
-const { transaction } = require('../database/store.cjs')
+const { transaction, read } = require('../database/store.cjs')
 const app = require('../server.cjs')
 async function run() {
   const server = app.listen(0, '127.0.0.1')
@@ -60,6 +60,44 @@ async function run() {
       })
       actors.push(actor)
     }
+    await read((d) => {
+      d.users = []
+    })
+    assert.equal(await read((d) => d.users.length), 4)
+    const sessionExpiry = (d) => d.sessions.find((s) => s.user === actors[0].id)
+    const upload = (image) => ({
+      op: 'profile',
+      r: { name: 'customer', email: '0@example.invalid', phone: '00000000000' },
+      image,
+    })
+    await request({}, upload('data:image/png;base64,Zm9v'), 403)
+    for (const format of ['png', 'jpeg', 'webp']) {
+      const bytes = await require('sharp')({
+        create: { width: 32, height: 32, channels: 3, background: 'red' },
+      })
+        .toFormat(format)
+        .toBuffer()
+      await request(actors[0], upload('data:image/' + format + ';base64,' + bytes.toString('base64')))
+      const key = await read((d) => d.users.find((p) => p.id === actors[0].id).image)
+      const saved = await require('../database/store.cjs').media('get', key)
+      assert.equal((await require('sharp')(saved).metadata()).format, 'webp')
+    }
+    assert.equal(
+      (await request(actors[0], upload('data:image/png;base64,' + 'A'.repeat(4000004)), 409)).code,
+      'image',
+    )
+    await request(actors[0], upload(null))
+    await transaction((d) => {
+      const account = d.users.find((p) => p.id === actors[0].id)
+      assert.equal(account.image, null)
+      delete account.image // Restore the original registration fixture for the response contract.
+    })
+    const old = Date.now() + 600000
+    await transaction((d) => {
+      sessionExpiry(d).until = old
+    })
+    assert.equal((await request(actors[0])).user, actors[0].id)
+    assert(await read((d) => sessionExpiry(d).until > old))
     const [a, b, owner, other] = actors
     await transaction((d) => {
       const extra = { internal: marker }

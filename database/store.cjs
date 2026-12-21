@@ -13,14 +13,20 @@ const empty = () => ({
   sessions: [],
 })
 let pool, sqlite
+function postgresPool() {
+  return (pool ??= new (require('pg').Pool)({ connectionString: require('./connection.cjs')(), max: 3 }))
+}
+// A single SELECT sees a committed snapshot. Never persist changes from a reader.
+async function read(work) {
+  if (!postgres) return transaction((d) => work(structuredClone(d)))
+  const { rows } = await postgresPool().query('select payload from studio.repository where id=1')
+  if (!rows.length) throw Error('Missing repository')
+  return work(rows[0].payload)
+}
 // Keep the existing repository shape. Serialize read/check/write as one transaction.
 async function transaction(work) {
   if (postgres) {
-    pool ??= new (require('pg').Pool)({
-      connectionString: require('../database/connection.cjs')(),
-      max: 3,
-    })
-    const c = await pool.connect()
+    const c = await postgresPool().connect()
     try {
       await c.query('BEGIN')
       const { rows } = await c.query('select payload from studio.repository where id=1 for update')
@@ -88,4 +94,4 @@ async function media(method, key, bytes) {
   if (method === 'delete') return fs.promises.unlink(file)
   return fs.promises.readFile(file)
 }
-module.exports = { transaction, media }
+module.exports = { transaction, media, read }

@@ -162,18 +162,46 @@ module.exports = async ({
   for (const [phrase, email] of [
     ['delete', 'customer@example.org'],
     ['DELETE ACCOUNT', 'wrong@example.org'],
-    ['DELETE ACCOUNT', 'customer@example.org'],
+    ['DELETE ACCOUNT', 'Customer@EXAMPLE.ORG'],
   ]) {
     await page.fill('[name=phrase]', phrase)
     await page.fill('dialog [name=email]', email)
     const response = page.waitForResponse((x) => x.request().method() === 'POST')
     await advance()
-    assert.equal((await response).status(), email.startsWith('wrong') || phrase === 'delete' ? 409 : 200)
+    const reply = await response
+    const invalid = email.startsWith('wrong') || phrase === 'delete'
+    assert.equal(reply.status(), invalid ? 409 : 200)
+    if (invalid) {
+      const reason = phrase === 'delete' ? 'phrase' : 'email'
+      assert.equal((await reply.json()).code, reason)
+      await page
+        .getByRole('alert')
+        .filter({ hasText: reason === 'phrase' ? 'exactly' : 'does not match' })
+        .waitFor()
+    }
   }
   await wait(5)
   assert.equal((await post('load', {}, customer.token)).user, customer.user)
+  const finalRequest = page.waitForRequest(
+    (r) => r.method() === 'POST' && r.postDataJSON()?.action === 'finalDelete',
+  )
   await advance()
   await page.waitForSelector('dialog', { state: 'hidden' })
+  const sent = await finalRequest
+  const repeat = await page.request.post(root + '/control', {
+    headers: { origin: root, 'X-Studio-CSRF': sent.headers()['x-studio-csrf'] },
+    data: sent.postDataJSON(),
+  })
+  assert.equal(repeat.status(), 409)
+  assert.equal((await repeat.json()).code, 'missing')
+  async function absent(email, index) {
+    await page.reload()
+    await page.waitForSelector('.grid')
+    await tab(index)
+    await page.fill('#q', email)
+    assert.equal(await page.locator('#results article').count(), 0)
+  }
+  await absent('customer@example.org', 1)
   assert.equal((await post('load', {}, customer.token)).code, 'denied')
   assert.equal(
     (await post('login', { role: 'customer', email: 'customer@example.org', password })).code,
@@ -206,6 +234,7 @@ module.exports = async ({
     } else {
       await advance()
       await page.waitForSelector('dialog', { state: 'hidden' })
+      await absent('business_owner@example.org', 2)
       assert.equal((await post('load', {}, owner.token)).code, 'denied')
       assert.equal((await post('load', {}, other.token)).data.bookings.length, 1)
     }

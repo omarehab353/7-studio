@@ -2,7 +2,7 @@ const loyalty = require('./loyalty.cjs')
 const fields = require('./fields.cjs')
 const { randomUUID: uid, randomBytes, createHash, pbkdf2, timingSafeEqual } = require('node:crypto')
 const { promisify } = require('node:util')
-const { transaction, media } = require('./store.cjs')
+const { transaction, media, read } = require('./store.cjs')
 const {
   cairoInstant,
   cairoDay,
@@ -339,7 +339,7 @@ module.exports = async (req, res) => {
       if (op === 'register') check(checks(r.password).every(Boolean), 'weak')
       salt =
         op === 'login'
-          ? await transaction((d) => d.users.find((p) => p.email === r.email.toLowerCase())?.id || uid())
+          ? await read((d) => d.users.find((p) => p.email === r.email.toLowerCase())?.id || uid())
           : uid()
       derived = await promisify(pbkdf2)(r.password, salt, 600000, 32, 'sha256')
       token = randomBytes(32).toString('hex')
@@ -357,7 +357,21 @@ module.exports = async (req, res) => {
       staged = uid()
       await media('put', staged, bytes)
     }
-    const result = await transaction((d) => {
+    // Repeat under lock only when a load needs to persist a slug or renew a cookie.
+    const run = ['picture', 'giftInfo', 'load'].includes(op)
+      ? async (work) => {
+          const retry = Symbol()
+          const snapshot = await read((d) => {
+            if (op === 'load' && d.shops.some((s) => !s.code)) return retry
+            const result = work(d)
+            if (!renew) return result
+            renew = false
+            return retry
+          })
+          return snapshot === retry ? transaction(work) : snapshot
+        }
+      : transaction
+    const result = await run((d) => {
       migrateSlugs(d.shops)
       let u, target
       if (auth) {

@@ -136,7 +136,7 @@ app.get(/^\/(?:owner|customer)(?:\/.*)?$|^\/api\/dashboard$/, async (req, res) =
     const hash = require('./database/identity.cjs').digest(value)
     const role =
       value &&
-      (await require('./database/store.cjs').transaction((d) => {
+      (await require('./database/store.cjs').read((d) => {
         const session = d.sessions.find((s) => s.hash === hash && s.until > Date.now())
         return session && d.users.find((u) => u.id === session.user && !u.suspended)?.role
       }))
