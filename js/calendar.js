@@ -35,50 +35,39 @@ function shifts(teamList, date) {
     )
     .join('')}</tbody></table></div>`
 }
-function laneItems(bookings, p, date) {
+function dayItems(bookings, date) {
   const items = []
   for (const b of bookings) {
-    if (b.barber !== p.id) continue
     const start = (Date.parse(b.date) - Date.parse(date)) / 60000 + b.time,
       end = start + b.duration
     if (end <= 0 || start >= 1440) continue
     items.push({ b, start: Math.max(0, start), end: Math.min(1440, end) })
   }
-  // Split overlapping intervals into tracks, including cancelled and replacement visits.
-  let group = [],
-    until = 0,
-    ends = []
+  // Keep simultaneous visits and cancelled replacements on separate lines within one day.
+  const ends = []
   for (const item of items) {
-    if (item.start >= until) {
-      group = []
-      ends = []
-    }
-    let i = ends.findIndex((end) => end <= item.start)
-    if (i < 0) i = ends.length
-    ends[i] = item.end
-    item.track = i
-    group.push(item)
-    until = Math.max(until, item.end)
-    for (const x of group) x.width = ends.length
+    const free = ends.findIndex((end) => end <= item.start)
+    item.track = free < 0 ? ends.length : free
+    ends[item.track] = item.end
   }
-  return items
+  return { date, items, tracks: Math.max(1, ends.length) }
 }
-function calendarBlock({ b, start, end, track, width }, first) {
+function calendarBlock({ b, start, end, track }, first, color) {
   const who = find('users', b.user),
     name = who ? label(who) : t('Deleted account|حساب محذوف')
   const time = clock(b.time) + ' – ' + clock((b.time + b.duration) % 1440),
     service = esc(t(b.title)),
     status = t(statuses[b.status])
-  const caption = [time, name, service, label(find('barbers', b.barber)), status, money(b.price)].join(
-    ' · ',
-  )
+  const barber = label(find('barbers', b.barber))
+  const caption = [time, name, service, barber, status, money(b.price)].join(' · ')
   return btn(
     'status ' + b.id,
-    `<b><bdi dir="ltr">${clock(b.time)}</bdi> · ${name}</b><span>${service} · ${status}</span><span>${money(b.price)}</span>`,
-    'visit visit-' + b.status,
-    `aria-label="${caption}" title="${caption}" style="top:${(start - first) * 2}px;height:${(end - start) * 2}px;inset-inline-start:calc(${(track * 100) / width}% + 2px);width:calc(${100 / width}% - 4px)"`,
+    `<b>${barber} · ${name}</b><span><bdi dir="ltr">${clock(b.time)}</bdi> · ${service}</span><span>${status} · ${money(b.price)}</span>`,
+    'visit visit-' + b.status + ' barber-' + color,
+    `aria-label="${caption}" title="${caption}" style="top:${6 + track * 80}px;inset-inline-start:${(start - first) * 4}px;width:${(end - start) * 4}px"`,
   )
 }
+
 function calendarGrid(list, staff, overview = false) {
   if (!overview && !filters.dateFilter)
     filters.dateFilter = list.find((b) => !b.status && b.date >= day())?.date || day()
@@ -116,22 +105,57 @@ function calendarGrid(list, staff, overview = false) {
           (!filters.serviceFilter || b.service === filters.serviceFilter) &&
           (!filters.statusFilter || String(b.status) === filters.statusFilter),
       )
-  const lanes = dates.flatMap((d) => teamList.map((p) => ({ p, d, items: laneItems(matches, p, d) })))
-  const items = lanes.flatMap((l) => l.items)
+  const colors = new Map([...staff, ...historical].map((p, i) => [p.id, i % 4]))
+  const selected = new Set(teamList.map((p) => p.id))
+  const bookings = matches.filter((b) => selected.has(b.barber))
+  const rows = dates.map((d) => dayItems(bookings, d))
+  const items = rows.flatMap((row) => row.items)
   if (overview && !items.length) return empty('No appointments today|لا توجد مواعيد اليوم')
-  const first = Math.floor(Math.min(overview ? 1440 : 540, ...items.map((x) => x.start)) / 60) * 60,
-    last = Math.ceil(Math.max(overview ? first + 180 : 1080, ...items.map((x) => x.end)) / 60) * 60
-  const endHour = Math.min(last, 1440)
-  const hours = Array.from(
-    { length: (endHour - first) / 60 },
-    (_, i) => `<div>${clock(first + i * 60)}</div>`,
-  ).join('')
+  const starts = items.map((x) => x.start),
+    ends = items.map((x) => x.end)
+  for (const d of dates) {
+    const weekday = new Date(d).getUTCDay()
+    for (const p of teamList) {
+      const shift = p.hours[weekday],
+        prior = p.hours[(weekday + 6) % 7]
+      if (shift) {
+        starts.push(shift[0])
+        ends.push(shift[1] < shift[0] ? 1440 : shift[1])
+      }
+      if (prior && prior[1] < prior[0] && prior[1] > 0) {
+        starts.push(0)
+        ends.push(prior[1])
+      }
+    }
+  }
+  const first = starts.length ? Math.floor(Math.min(...starts) / 60) * 60 : 540
+  const last = ends.length ? Math.ceil(Math.max(...ends) / 60) * 60 : 1080
+  const hours = Array.from({ length: (last - first) / 60 }, (_, i) => first + i * 60)
+  const locale = ar ? 'ar-EG' : 'en-US'
+  const formatHour = new Intl.DateTimeFormat(locale, {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: 'UTC',
+  })
+  const dayName = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' })
+  const dayDate = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' })
   return (
     controls +
     `<div class="row"><h3>${pretty(dates[0])}${weekly ? ' – ' + pretty(dates[6]) : ''}</h3><small>${items.length ? new Set(items.map((x) => x.b.id)).size + ' ' + t('bookings|حجوزات') : t('No appointments|لا توجد مواعيد')}</small></div>
- <div class="planner" tabindex="0"><div class="lanes" style="grid-template-columns:64px repeat(${lanes.length},minmax(190px,1fr))"><div class="lane-title corner">${t('Cairo|القاهرة')}</div>
- ${lanes.map(({ p, d }) => `<div class="lane-title">${weekly ? pretty(d) + ' · ' : ''}${label(p)}<small>${label(find('branches', p.branch))}</small></div>`).join('')}
- <div class="ruler">${hours}</div>${lanes.map((l) => `<div class="lane">${l.items.map((x) => calendarBlock(x, first)).join('')}</div>`).join('')}</div></div>`
+  <div class="planner timeline" tabindex="0" role="region" aria-label="${t('Appointments by day and hour|المواعيد حسب اليوم والساعة')}">
+  <div class="day-grid" style="--hours:${hours.length}">
+    <div class="day-heading corner">${t('Day / Date|اليوم والتاريخ')}<small>${t('Cairo|القاهرة')}</small></div>
+    <div class="hour-heading">${hours.map((m) => `<bdi>${formatHour.format(m * 60000)}</bdi>`).join('')}</div>
+    ${rows
+      .map(
+        (
+          row,
+        ) => `<time class="day-heading" datetime="${row.date}">${dayName.format(Date.parse(row.date))}<small>${dayDate.format(Date.parse(row.date))}</small></time>
+    <div class="lane" style="height:${row.tracks * 80 + 6}px">${row.items.map((x) => calendarBlock(x, first, colors.get(x.b.barber))).join('')}</div>`,
+      )
+      .join('')}
+  </div></div>`
   )
 }
 actions.moveVisit = (id) => {

@@ -32,8 +32,8 @@ module.exports = async ({ root, browser, transaction, post, password, customer, 
   await p.fill('[name=dateFilter]', date)
   await p.waitForFunction(() => document.querySelectorAll('.visit').length === 3)
   assert.deepEqual(
-    await p.locator('.visit').evaluateAll((items) => items.map((x) => x.offsetHeight)),
-    [60, 60, 120],
+    await p.locator('.visit').evaluateAll((items) => items.map((x) => x.offsetWidth)),
+    [120, 120, 240],
   )
   await p.selectOption('[name=branch]', 'east')
   assert.equal(await p.locator('.visit').count(), 1)
@@ -64,7 +64,7 @@ module.exports = async ({ root, browser, transaction, post, password, customer, 
   await p.selectOption('[name=statusFilter]', '')
   await p.selectOption('[name=staff]', '')
   await p.click('[data-do="scheduleMode week"]')
-  assert.equal(await p.locator('.lane').count(), 21)
+  assert.equal(await p.locator('.lane').count(), 7)
   await p.click('[data-do="jumpDate 7"]')
   assert.equal(await p.locator('.visit').count(), 0)
   await p.click('[data-do="jumpDate -7"]')
@@ -75,7 +75,52 @@ module.exports = async ({ root, browser, transaction, post, password, customer, 
       for (const mode of ['day', 'week', 'shifts']) {
         await p.click('[data-do="scheduleMode ' + mode + '"]')
         assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-        if (mode === 'shifts') assert.equal(await p.locator('.roster td').count(), 21)
+        if (mode === 'shifts') {
+          assert.equal(await p.locator('.roster td').count(), 21)
+          continue
+        }
+        const valid = await p.evaluate(
+          ({ mode, date }) => {
+            const planner = document.querySelector('.timeline')
+            const rtl = document.documentElement.dir === 'rtl'
+            const edge = (el) => el.getBoundingClientRect()[rtl ? 'right' : 'left']
+            const dates = [...planner.querySelectorAll('time')]
+            const row = planner.querySelector('time[datetime="' + date + '"]')
+            const visits = [...row.nextElementSibling.querySelectorAll('.visit')]
+            const hours = [...planner.querySelectorAll('.hour-heading bdi')]
+            if (dates.length !== (mode === 'week' ? 7 : 1) || visits.length !== 3 || hours.length < 2)
+              return false
+            const origin = edge(row)
+            const direction = rtl ? -1 : 1
+            const aligned = hours.every(
+              (h, j) => Math.abs(edge(h) - edge(hours[0]) - direction * j * 240) < 1,
+            )
+            const separate =
+              new Set(visits.map((x) => getComputedStyle(x).borderInlineStartColor)).size === 3
+            const offset = visits.find((x) => x.classList.contains('visit-2'))
+            const positioned = Math.abs(edge(offset) - edge(hours[0]) - direction * 120) < 1
+            const stacked = visits[0].offsetTop !== visits[1].offsetTop
+            planner.scrollLeft = direction * 320
+            return (
+              aligned &&
+              separate &&
+              positioned &&
+              stacked &&
+              Math.abs(planner.scrollLeft) > 0 &&
+              edge(row) === origin &&
+              dates.every((x, j) => !j || x.offsetTop > dates[j - 1].offsetTop)
+            )
+          },
+          { mode, date },
+        )
+        assert(valid, mode + ' ' + width + ' language ' + i)
+        await p.locator('.timeline').evaluate((el) => {
+          el.scrollLeft = 0
+        })
+        await p.click('.visit-0')
+        assert.match(await p.innerText('dialog'), /Deluxe/)
+        await p.waitForSelector('dialog [data-do^=moveVisit]')
+        await p.click('dialog [data-do=close]')
       }
       await p.click('.lang')
     }
