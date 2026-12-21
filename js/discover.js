@@ -359,36 +359,55 @@ function booking([, id, bid, vid, pid, date, time], params) {
       const codes =
         !old &&
         customer()?.codes?.filter(
-          (l) => l.state === 'available' && (l.kind !== 'fixed' || l.value <= v.price),
+          (l) =>
+            l.state === 'available' &&
+            (!l.serviceIds || l.serviceIds.includes(v.id)) &&
+            (l.kind !== 'fixed' || l.value <= v.price),
         )
       if (codes?.length && v.price > 0) {
-        body += `<div class="panel stack"><label>${t('Discount code|كود الخصم')}<select name="discountChoice" style="max-width:100%;width:100%"><option value="">${t('None|بدون')}</option>${codes.map((l, i) => `<option value="${i}">${esc(l.title)} · ${offerLabel(l)} · ${l.discountCode.slice(-6)}</option>`).join('')}</select></label><div id="quote" aria-live="polite"></div></div>`
-        changes.discountChoice = async (el) => {
-          const selected = el.value,
-            box = $('#quote'),
-            confirm = $('[data-do="confirm"]')
+        body += `<div class="panel stack"><label>${t('My rewards|مكافآتي')}<select name="discountChoice" style="width:100%;max-width:100%"><option value="">${t('Choose or enter a code|اختر أو أدخل كوداً')}</option>${codes.map((l, i) => `<option value="${i}">${l.catalog !== undefined ? t(rewards[l.catalog][0]) : esc(l.title)} · ${offerLabel(l)} · ${l.discountCode.slice(-6)}</option>`).join('')}</select></label><label>${t('Discount code|كود الخصم')}<input id="discountEntry" dir="ltr" maxlength="64" autocomplete="off" placeholder="7ST-…"></label><div class="actions">${btn('applyDiscount', t('Apply|تطبيق'), 'gold')}${btn('removeDiscount', t('Remove|إزالة'), 'plain')}</div><div id="quote" aria-live="polite"></div></div>`
+        let revision = 0
+        const resetQuote = () => {
+          revision++
           applied = undefined
-          confirm.disabled = !!selected
-          box.textContent = ''
-          if (!selected) return
-          const discountCode = codes[selected].discountCode
+          $('#quote').textContent = ''
+          $('[data-do="confirm"]').disabled = !!$('#discountEntry').value.trim()
+        }
+        changes.discountChoice = (el) => {
+          $('#discountEntry').value = codes[el.value]?.discountCode || ''
+          resetQuote()
+        }
+        actions.editDiscount = () => {
+          $('[name=discountChoice]').value = ''
+          resetQuote()
+        }
+        actions.removeDiscount = () => {
+          $('#discountEntry').value = ''
+          actions.editDiscount()
+        }
+        actions.applyDiscount = async () => {
+          resetQuote()
+          const current = revision,
+            box = $('#quote'),
+            discountCode = $('#discountEntry').value.trim()
+          if (!discountCode) return
           try {
             const response = await requestStudio({ op: 'quote', r: { service: v.id, discountCode } })
             const q = await response.json()
-            if (!el.isConnected || selected !== el.value) return
-            if (!response.ok) throw Error()
-            applied = { discountCode, discountRevision: q.discountRevision }
-            box.textContent =
-              t('Discount|الخصم') +
-              ' −' +
-              money(q.discount) +
-              ' · ' +
-              t('Total|الإجمالي') +
+            if (!box.isConnected || current !== revision) return
+            if (!response.ok || q.originalPrice !== v.price) throw Error()
+            applied = { discountCode: q.discountCode, discountRevision: q.discountRevision }
+            const amount = (n) =>
+              new Intl.NumberFormat(ar ? 'ar-EG' : 'en-EG', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              }).format(n) +
               ' ' +
-              money(q.price)
-            confirm.disabled = false
+              t('EGP|ج.م')
+            box.innerHTML = `<code dir="ltr" style="overflow-wrap:anywhere">${esc(q.discountCode)}</code><p>${t('Original price|السعر الأصلي')} · ${amount(q.originalPrice)}</p><p>${t('Discount|الخصم')} ${q.discountType === 'percent' ? q.discountValue + '%' : ''} · −${amount(q.discount)}</p><strong>${t('Final price|السعر النهائي')} · ${amount(q.price)}</strong>`
+            $('[data-do="confirm"]').disabled = false
           } catch {
-            box.textContent = t(messages.discount)
+            if (current === revision) box.textContent = t(messages.discount)
           }
         }
       }

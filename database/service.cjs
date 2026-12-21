@@ -40,7 +40,9 @@ function view(d, u) {
         rewards: fields.rewards(p.rewards),
         ...(p.role === 'customer'
           ? {
-              ...(d.rewardLinks?.some((l) => l.user === p.id && l.discountCode)
+              ...([d.rewardLinks, d.discountRewards].some((rows) =>
+                rows?.some((l) => l.user === p.id && l.discountCode),
+              )
                 ? { codes: discount.wallet(d, p.id) }
                 : {}),
               transactions: loyalty.history(d, p),
@@ -530,7 +532,25 @@ module.exports = async (req, res) => {
         } else if (op === 'reward') {
           const cost = [100, 250][id]
           check(u.role === 'customer' && number(id, 0, 1) && loyalty.balance(d, u) >= cost)
-          u.rewards.push({ at: Date.now(), cost, i: id, date: cairoDay() })
+          check(r.revision === u.rewards.length, 'changed')
+          check(
+            !d.discountRewards?.some((l) => l.user === u.id && l.catalog === id && !l.booking),
+            'changed',
+          )
+          const at = Date.now(),
+            rewardId = uid()
+          ;(d.discountRewards ??= []).push({
+            id: rewardId,
+            user: u.id,
+            catalog: id,
+            title: ['Free beard trim', 'Free haircut'][id],
+            kind: 'percent',
+            value: 100,
+            expires: '',
+            claimedAt: at,
+            discountCode: discount.generate(d),
+          })
+          u.rewards.push({ at, cost, i: id, date: cairoDay(), rewardId })
         } else {
           booking(d, u, req.body)
           if (op === 'book' && !id) confirmation = notify.confirmation(d, u, d.bookings.at(-1), r)

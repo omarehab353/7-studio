@@ -17,7 +17,7 @@ function codeWallet(c) {
         c.codes
           .map(
             (l, i) =>
-              `<div class="panel stack"><strong>${esc(l.title)} · ${offerLabel(l)}</strong><small>${t(states[l.state])} · ${l.expires ? pretty(l.expires) : t('No expiry|بلا انتهاء')}</small><code dir="ltr" style="overflow-wrap:anywhere">${esc(l.discountCode)}</code>${l.state === 'available' ? btn('copyDiscount ' + i, t('Copy code|نسخ الكود')) : ''}</div>`,
+              `<div class="panel stack"><strong>${l.catalog !== undefined ? t(rewards[l.catalog][0]) : esc(l.title)} · ${offerLabel(l)}</strong><small>${t(states[l.state])} · ${l.expires ? pretty(l.expires) : t('No expiry|بلا انتهاء')}</small><code dir="ltr" style="overflow-wrap:anywhere">${esc(l.discountCode)}</code>${l.state === 'available' ? btn('copyDiscount ' + i, t('Copy code|نسخ الكود')) : ''}</div>`,
           )
           .join('')
 }

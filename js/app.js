@@ -80,6 +80,9 @@ async function refreshBooking() {
         !saving &&
         location.href === href &&
         old === db.barbers &&
+        // A background redraw must not silently remove a typed or applied code.
+        // Confirmation checks slot availability and the quote again on the server.
+        !$('#discountEntry')?.value.trim() &&
         !$('dialog').open &&
         JSON.stringify(data) !== JSON.stringify(db)
       ) {
@@ -188,6 +191,9 @@ document.addEventListener('click', async (e) => {
   }
   history.pushState(null, '', a.href)
   render()
+})
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'discountEntry') actions.editDiscount()
 })
 document.addEventListener('change', (e) => changes[e.target.name]?.(e.target))
 document.addEventListener('submit', async (e) => {

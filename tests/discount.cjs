@@ -49,7 +49,14 @@ module.exports = async ({ root, page, browser, customer, owner, transaction, pas
   await p.reload()
   await p.click('[data-do^=copyDiscount]')
   const code = await p.evaluate(() => window.copied)
-  assert.equal(code.length, 32)
+  assert.match(code, /^7ST-[A-F0-9]{20}$/)
+  const fresh = await post('login', { role: 'customer', email: 'customer@example.org', password })
+  await post('logout', {}, fresh.token)
+  const relogged = await post('login', { role: 'customer', email: 'customer@example.org', password })
+  assert.equal(relogged.data.users[0].codes[0].discountCode, code)
+  await p.context().addCookies([{ name: 'studio-session', value: relogged.token, url: root }])
+  await p.reload()
+  assert((await p.locator('main code').first().innerText()).includes(code))
   assert.equal((await post('claimGift', { key }, customer.token)).code, 'gift_redeemed')
   const other = await post('register', {
     role: 'customer',
@@ -71,11 +78,20 @@ module.exports = async ({ root, page, browser, customer, owner, transaction, pas
   })
   await p.goto(url)
   await p.selectOption('[name=discountChoice]', '0')
-  await p.waitForSelector('#quote:text-matches("112.5")')
-  await p.selectOption('[name=discountChoice]', '')
+  await p.click('[data-do=applyDiscount]')
+  await p.waitForSelector('#quote strong')
+  await p.click('[data-do=removeDiscount]')
   assert.equal(await p.innerText('#quote'), '')
-  await p.selectOption('[name=discountChoice]', '0')
-  await p.waitForSelector('#quote:text-matches("112.5")')
+  await p.fill('#discountEntry', code)
+  await p.click('[data-do=applyDiscount]')
+  await p.waitForSelector('#quote strong')
+  for (const s of [code, '150.00', '37.50', '25%', '112.50'])
+    assert((await p.innerText('#quote')).includes(s))
+  await p.evaluate(async () => {
+    db.settings.testRefresh = true
+    await refreshBooking()
+  })
+  assert.equal(await p.inputValue('#discountEntry'), code)
   await p.click('[data-do=confirm]')
   await p.waitForURL('**/customer/bookings')
   await p.close()
@@ -84,6 +100,19 @@ module.exports = async ({ root, page, browser, customer, owner, transaction, pas
   assert.equal(one.users[0].balance, 90)
   assert.equal(one.users[0].codes.length, 1)
   assert.equal(one.bookings[0].price, 112.5)
+  assert.equal(one.users[0].codes[0].state, 'used')
+  const saved = await transaction((d) => d.bookings[0])
+  assert.deepEqual(
+    [
+      saved.originalPrice,
+      saved.discount,
+      saved.discountType,
+      saved.discountValue,
+      saved.discountCode,
+      saved.price,
+    ],
+    [150, 37.5, 'percent', 25, code, 112.5],
+  )
   assert.equal((await quote(code)).code, 'discount')
   assert(!JSON.stringify(await post('load', {}, owner.token)).includes(code))
   await post('cancel', {}, customer.token, { id: one.bookings[0].id })
@@ -126,6 +155,19 @@ module.exports = async ({ root, page, browser, customer, owner, transaction, pas
     if (value === 160) assert.equal(result.code, 'discount')
     else assert.equal(result.price, 140)
   }
+  await transaction((d) =>
+    loyalty.manage(
+      d,
+      { action: 'adjust', points: 500, id: customer.user, note: 'catalog test' },
+      'test',
+    ),
+  )
+  const redeem = () => post('reward', { revision: 0 }, customer.token, { id: 1 })
+  const results = await Promise.all([redeem(), redeem()])
+  assert.equal(results.filter((x) => x.data).length, 1)
+  const catalog = (await info()).users[0]
+  assert.equal(catalog.balance, 338)
+  assert.equal((await quote(catalog.codes[0].discountCode)).price, 0)
   await transaction((d) => {
     for (const k of Object.keys(d)) delete d[k]
     Object.assign(d, before)

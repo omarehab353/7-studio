@@ -40,6 +40,23 @@ async function main() {
   const data = fixture
     ? { users: [{ image: 'test' }], barbers: [], shops: [], bookings: [] }
     : await read((d) => d)
+  await archive(
+    dir,
+    data,
+    fixture
+      ? async () =>
+          require('sharp')({ create: { width: 16, height: 16, channels: 3, background: 'blue' } })
+            .webp()
+            .toBuffer()
+      : (id) => media('get', id),
+  )
+}
+function unpack(file) {
+  const result = JSON.parse(gunzipSync(dpapi(fs.readFileSync(file), 'Unprotect')))
+  assert.equal(result.version, 1)
+  return result
+}
+async function archive(dir, data, fetchImage) {
   assert(Array.isArray(data.users) && Array.isArray(data.bookings))
   const ids = new Set(
     [...data.users, ...data.shops, ...data.barbers].map((x) => x.image).filter(Boolean),
@@ -47,11 +64,8 @@ async function main() {
   const images = {}
   let size = 0
   for (const id of ids) {
-    const bytes = fixture
-      ? await require('sharp')({ create: { width: 16, height: 16, channels: 3, background: 'blue' } })
-          .webp()
-          .toBuffer()
-      : await media('get', id)
+    assert(/^[a-f0-9-]{36}$/.test(id) || id === 'test')
+    const bytes = await fetchImage(id)
     size += bytes.length
     assert(size < 80 * 1024 * 1024)
     assert.equal((await require('sharp')(bytes).metadata()).format, 'webp')
@@ -60,7 +74,7 @@ async function main() {
   const file = path.join(dir, 'studio-' + Date.now() + '.dpapi')
   const packed = gzipSync(JSON.stringify({ data, images, version: 1 }))
   fs.writeFileSync(file, dpapi(packed, 'Protect'), { flag: 'wx' })
-  const restored = JSON.parse(gunzipSync(dpapi(fs.readFileSync(file), 'Unprotect')))
+  const restored = unpack(file)
   const db = new DatabaseSync(':memory:')
   db.exec(
     'CREATE TABLE repository(id INTEGER PRIMARY KEY,payload TEXT);CREATE TABLE pictures(id TEXT PRIMARY KEY,bytes BLOB)',
@@ -83,7 +97,9 @@ async function main() {
   for (const old of copies.slice(0, -7)) fs.unlinkSync(path.join(dir, old))
   console.log('Encrypted backup and in-memory database restore verified. Referenced images:', ids.size)
 }
-main().catch(() => {
-  console.error('Backup or restore failed. Prior verified copies retained.')
-  process.exitCode = 1
-})
+module.exports = { archive, unpack }
+if (require.main === module)
+  main().catch(() => {
+    console.error('Backup or restore failed. Prior verified copies retained.')
+    process.exitCode = 1
+  })

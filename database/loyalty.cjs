@@ -37,11 +37,7 @@ function claim(d, key, u, check) {
   check(state === 'active', 'gift_' + state)
   if (link.kind) {
     check(balance(d, u) >= link.points, 'points')
-    let code
-    do {
-      code = randomBytes(16).toString('hex').toUpperCase()
-    } while (d.rewardLinks.some((l) => l.discountCode === code))
-    link.discountCode = code
+    link.discountCode = require('./discount.cjs').generate(d)
   }
   const entry = record(d, u.id, link.kind ? -link.points : link.points, link.title, null, link.id)
   Object.assign(link, { user: u.id, claimedAt: entry.at, awarded: entry.amount })

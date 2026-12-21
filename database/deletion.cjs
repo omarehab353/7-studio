@@ -50,7 +50,12 @@ function advance(d, session, v, actor, reauthenticated = false) {
         x.target = ref
         x.context = ''
       }
-    for (const x of [...d.bookings, ...(d.rewardLinks || []), ...(d.adjustments || [])])
+    for (const x of [
+      ...d.bookings,
+      ...(d.rewardLinks || []),
+      ...(d.discountRewards || []),
+      ...(d.adjustments || []),
+    ])
       if (x.user === u.id) x.user = ref
     if (u.image && ![...d.users, ...d.shops, ...d.barbers].some((x) => x.image === u.image))
       (d.pendingMedia ??= []).push(u.image)

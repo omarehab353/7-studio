@@ -112,7 +112,12 @@ actions.redeem = (i) => {
     cost = rewards[i][1]
   if (balance(user) >= cost) {
     if (!hosted) user.rewards.push({ date: day(), cost, i })
-    commit('Reward redeemed|تم استبدال المكافأة', { op: 'reward', id: +i })
+    commit(
+      hosted
+        ? 'Reward redeemed. Your code is ready.|تم الاستبدال. كود الخصم جاهز'
+        : 'Reward redeemed|تم استبدال المكافأة',
+      { op: 'reward', id: +i, r: { revision: user.rewards.length } },
+    )
   }
 }
 function profile(person) {
@@ -158,7 +163,7 @@ function customerPage(key = 'overview') {
         stats([['Points balance|رصيد النقاط', balance(c)]]) +
         codeWallet(c) +
         `<p>${t('Earn 50 points per completed visit.|احصل على 50 نقطة لكل زيارة مكتملة.')}</p><h2>${t('Available rewards|المكافآت المتاحة')}</h2>
-        ${rewards.map(([name, cost], i) => `<div class="row panel">${t(name)}${btn('redeem ' + i, t('Redeem|استبدال') + ' · ' + cost, '', balance(c) < cost ? 'disabled' : '')}</div>`).join('')}
+        ${rewards.map(([name, cost], i) => `<div class="row panel">${t(name)}${btn('redeem ' + i, t('Redeem|استبدال') + ' · ' + cost, '', balance(c) < cost || c.codes?.some((l) => l.catalog === i && l.state === 'available') ? 'disabled' : '')}</div>`).join('')}
         ${transactionList(c)}
         <h2>${t('Redeemed rewards|المكافآت المستبدلة')}</h2>${c.rewards.map((r) => `<p>${pretty(r.date)} · ${t(rewards[r.i][0])} (−${r.cost})</p>`).join('') || empty()}
         <h2>${t('Completed visits|الزيارات المكتملة')}</h2>${
