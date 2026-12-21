@@ -61,7 +61,7 @@ function cards(list, results = false) {
       return `<article class="card">
       ${link(
         'shop/' + s.id + (branch ? '/' + branch.id : ''),
-        `<img src="assets/${s.photo}.jpg" alt="" loading="lazy"><div class="info">
+        `<img src="assets/${s.photo}.jpg" ${document.querySelector('meta[name="studio-server"][content="vercel"]') && /^\d+$/.test(s.photo) ? `srcset="assets/${s.photo}-480.webp 480w, assets/${s.photo}-900.webp 900w" sizes="(max-width: 640px) 95vw, 420px"` : ''} alt="" loading="lazy"><div class="info">
         <div class="row"><h3 class="identity">${avatar(s, true)}${label(s)}${s.suspended || branch?.suspended ? '<small>' + t('Temporarily unavailable|غير متاح مؤقتاً') + '</small>' : ''}</h3>${rating(s)}</div>
         <p>${icon('map-pin', 16)} ${branches.length ? label(branches[0]) : t('Egypt|مصر')} ${branches.length > 1 ? ' +' + (branches.length - 1) : ''}</p>
         ${branch?.address ? `<small>${esc(t(branch.address))}</small>` : ''}

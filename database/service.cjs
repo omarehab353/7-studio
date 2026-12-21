@@ -24,16 +24,38 @@ const number = (n, a, b) => Number.isInteger(n) && n >= a && n <= b
 const interval = (h) =>
   Array.isArray(h) && h.length === 2 && number(h[0], 0, 1439) && number(h[1], h[0] + 1, 1440)
 const by = (rows, id) => rows.find((x) => x.id === id)
-function view(d, u) {
+const bookingFields = (b, u) => ({
+  ...fields.booking(b),
+  ...(b.user === u?.id ? fields.pick(b, 'discountCode') : {}),
+})
+function historyWindow(rows, cursor) {
+  const now = Date.now(),
+    upcoming = [],
+    past = []
+  for (const b of rows) {
+    if (!b.status && cairoInstant(b.date, b.time + b.duration) > now) upcoming.push(b)
+    else past.push(b)
+  }
+  past.sort((a, b) => b.date.localeCompare(a.date) || b.time - a.time || b.id.localeCompare(a.id))
+  const start = cursor === undefined ? 0 : past.findIndex((b) => b.id === cursor) + 1
+  check(cursor === undefined || start > 0, 'changed')
+  const page = past.slice(start, start + 25)
+  return { upcoming, page, next: past.length > start + 25 ? page.at(-1).id : null }
+}
+function view(d, u, windowHistory = false) {
   const settings = fields.pick(d.settings || {}, 'announcement bookingsClosed')
   const own = (s) => u?.role === 'business_owner' && s?.owner === u.id
+  const owned = new Set(d.shops.filter(own).map((s) => s.id))
   const bookings = d.bookings.filter(
-    (b) => u && ((u.role === 'customer' && b.user === u.id) || own(by(d.shops, b.shop))),
+    (b) => u && ((u.role === 'customer' && b.user === u.id) || owned.has(b.shop)),
   )
+  const windowed = windowHistory && u?.role === 'customer' ? historyWindow(bookings) : null
+  const customers = new Set(bookings.map((b) => b.user))
   const users = d.users
-    .filter((p) => p === u || bookings.some((b) => b.user === p.id))
+    .filter((p) => p === u || customers.has(p.id))
     .map((p) => {
       if (p !== u) return fields.pick(p, 'id name image email phone')
+      const history = p.role === 'customer' ? loyalty.history(d, p) : []
       return {
         ...fields.pick(p, 'id name role email phone businessName image'),
         favorites: fields.ids(p.favorites),
@@ -45,8 +67,8 @@ function view(d, u) {
               )
                 ? { codes: discount.wallet(d, p.id) }
                 : {}),
-              transactions: loyalty.history(d, p),
-              balance: loyalty.balance(d, p),
+              transactions: history,
+              balance: history.reduce((sum, x) => sum + x.amount, 0),
             }
           : {}),
         googleLinked: Boolean(p.googleSub),
@@ -58,28 +80,34 @@ function view(d, u) {
     ...fields.shop(s, own(s)),
     suspended: Boolean(s.suspended || by(d.users, s.owner)?.suspended),
   }))
+  const ratings = new Map()
+  for (const x of d.reviews || [])
+    if (!x.hidden) {
+      const r = ratings.get(x.shop) || { sum: 0, count: 0 }
+      r.sum += x.rating
+      r.count++
+      ratings.set(x.shop, r)
+    }
   for (const shop of shops) {
-    const reviews = (d.reviews || []).filter((x) => x.shop === shop.id && !x.hidden)
-    if (reviews.length) {
-      shop.count = reviews.length
-      shop.rating = reviews.reduce((n, x) => n + x.rating, 0) / reviews.length
+    const r = ratings.get(shop.id)
+    if (r) {
+      shop.count = r.count
+      shop.rating = r.sum / r.count
     }
   }
+  const scoped = new Set(bookings),
+    busy = new Map(),
+    cutoff = new Date(Date.now() - 86400000).toISOString().slice(0, 10)
+  for (const b of d.bookings) {
+    if (b.status === 2 || scoped.has(b) || !(b.date >= cutoff)) continue
+    if (!busy.has(b.barber)) busy.set(b.barber, [])
+    busy.get(b.barber).push({ date: b.date, start: b.time, end: b.time + b.duration })
+  }
+  const ownBranches = new Set(d.branches.filter((b) => owned.has(b.shop)).map((b) => b.id))
   const barbers = visible('barbers', 'barber').map((p) => {
     const safe = fields.barber(p)
-    if (own(by(d.shops, by(d.branches, p.branch)?.shop))) return safe
-    const blocks = [
-      ...safe.blocks,
-      ...d.bookings
-        .filter(
-          (b) =>
-            b.barber === p.id &&
-            b.status !== 2 &&
-            !bookings.includes(b) &&
-            b.date >= new Date(Date.now() - 86400000).toISOString().slice(0, 10),
-        )
-        .map((b) => ({ date: b.date, start: b.time, end: b.time + b.duration })),
-    ]
+    if (ownBranches.has(p.branch)) return safe
+    const blocks = [...safe.blocks, ...(busy.get(p.id) || [])]
     return { ...safe, blocks }
   })
   return {
@@ -93,10 +121,10 @@ function view(d, u) {
     shops,
     users,
     barbers,
-    bookings: bookings.map((b) => ({
-      ...fields.booking(b),
-      ...(b.user === u?.id ? fields.pick(b, 'discountCode') : {}),
-    })),
+    ...(windowHistory ? { historyNext: windowed?.next || null } : {}),
+    bookings: (windowed ? [...windowed.upcoming, ...windowed.page] : bookings).map((b) =>
+      bookingFields(b, u),
+    ),
     branches: fields.rows(visible('branches', 'branch'), fields.branch),
     services: fields.rows(visible('services', 'service'), fields.service),
   }
@@ -253,6 +281,12 @@ function booking(d, u, { id, op, r, status }) {
   const branch = by(d.branches, p?.branch),
     shop = by(d.shops, v?.shop)
   check(p && v && branch && shop && !branch.removed && !shop.removed && branch.shop === shop.id, 'slot')
+  check(!p.suspended && !v.suspended, 'closed')
+  if (!b)
+    check(
+      (r.branch === undefined || r.branch === branch.id) && (r.shop === undefined || r.shop === shop.id),
+      'slot',
+    )
   check(!shop.suspended && !branch.suspended && !by(d.users, shop.owner)?.suspended, 'closed')
   check(b || (v.price === r.price && v.duration === r.duration), 'changed')
   check(
@@ -314,7 +348,7 @@ async function picture(image) {
     const input = require('sharp')(bytes, {
       limitInputPixels: 25000000,
     })
-    check((await input.metadata()).format === match[1])
+    check((await input.metadata()).format === match[1], 'image')
     return await input.rotate().resize(512, 512, { fit: 'cover' }).webp().toBuffer()
   } catch {
     check(false, 'image')
@@ -325,7 +359,8 @@ module.exports = async (req, res) => {
   let staged, removed
   try {
     check(req.is('application/json'))
-    const { op, r = {}, image, id } = req.body
+    const { op, r = {}, image, id } = req.body || {}
+    check(typeof op === 'string' && r && typeof r === 'object' && !Array.isArray(r))
     const client = browserSession(req)
     check(client.allowed, 'denied')
     const hash = digest(client.value)
@@ -396,7 +431,7 @@ module.exports = async (req, res) => {
       await media('put', staged, bytes)
     }
     // Repeat under lock only when a load needs to persist a slug or renew a cookie.
-    const run = ['picture', 'quote', 'giftInfo', 'load'].includes(op)
+    const run = ['historyPage', 'picture', 'quote', 'giftInfo', 'load'].includes(op)
       ? async (work) => {
           const retry = Symbol()
           const snapshot = await read((d) => {
@@ -483,6 +518,15 @@ module.exports = async (req, res) => {
           }
         } else u = authorize(d, hash)
       }
+      if (op === 'historyPage') {
+        check(u?.role === 'customer', 'denied')
+        check(valid(r.cursor))
+        const { page, next } = historyWindow(
+          d.bookings.filter((b) => b.user === u.id),
+          r.cursor,
+        )
+        return { bookings: page.map((b) => bookingFields(b, u)), next }
+      }
       if (op === 'giftInfo') return loyalty.preview(d, r.key, u)
       if (op === 'picture') {
         const scope = view(d, u)
@@ -498,6 +542,7 @@ module.exports = async (req, res) => {
         if (op === 'claimGift') loyalty.claim(d, r.key, u, check)
         else if (op === 'profile') {
           const previous = u.email
+          check(valid(r.email, 254))
           check(!u.googleSub || r.email.toLowerCase() === u.email, 'link')
           profile(d, u, r)
           if (previous !== u.email) d.resets = d.resets?.filter((x) => x.id !== u.id)
@@ -533,6 +578,7 @@ module.exports = async (req, res) => {
           const cost = [100, 250][id]
           check(u.role === 'customer' && number(id, 0, 1) && loyalty.balance(d, u) >= cost)
           check(r.revision === u.rewards.length, 'changed')
+          check(discount.services(d, { catalog: id }).length > 0, 'discount')
           check(
             !d.discountRewards?.some((l) => l.user === u.id && l.catalog === id && !l.booking),
             'changed',
@@ -565,7 +611,12 @@ module.exports = async (req, res) => {
           target.image = staged || null
         }
       }
-      return { data: view(d, u), user: u?.id, token, features: identity.features() }
+      return {
+        data: view(d, u, req.body.windowHistory === true),
+        user: u?.id,
+        token,
+        features: identity.features(),
+      }
     })
     staged = null
     if (confirmation)

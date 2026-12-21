@@ -10,12 +10,37 @@ function generate(d) {
 }
 function matches(l, v) {
   if (l.catalog === undefined) return true
+  if (typeof v?.name !== 'string' || ![0, 1].includes(l.catalog)) return false
   const name = v.name.split('|')[0].trim().toLowerCase()
   return (
     l.catalog === 0
       ? ['beard trim', 'beard', 'تشذيب اللحية', 'تشذيب لحية', 'حلاقة الذقن']
       : ['haircut', 'hair cut', 'قص الشعر', 'قص شعر', 'حلاقة الشعر']
   ).includes(name)
+}
+function services(d, l) {
+  return d.services.filter(
+    (v) =>
+      matches(l, v) &&
+      !v.removed &&
+      !v.suspended &&
+      v.price > 0 &&
+      Math.round(v.price * 100) / 100 === v.price &&
+      d.shops.some(
+        (s) =>
+          s.id === v.shop &&
+          !s.removed &&
+          !s.suspended &&
+          !d.users.some((u) => u.id === s.owner && u.suspended),
+      ) &&
+      d.barbers.some(
+        (p) =>
+          !p.removed &&
+          !p.suspended &&
+          p.services?.includes(v.id) &&
+          d.branches.some((b) => b.id === p.branch && b.shop === v.shop && !b.removed && !b.suspended),
+      ),
+  )
 }
 function state(l) {
   if (l.booking) return 'used'
@@ -27,9 +52,7 @@ function wallet(d, user) {
     .filter((l) => l.user === user && l.claimedAt && l.discountCode)
     .map((l) => ({
       ...pick(l, 'discountCode kind value expires title claimedAt catalog'),
-      ...(l.catalog !== undefined
-        ? { serviceIds: d.services.filter((v) => matches(l, v)).map((v) => v.id) }
-        : {}),
+      ...(l.catalog !== undefined ? { serviceIds: services(d, l).map((v) => v.id) } : {}),
       state: state(l),
     }))
     .sort((a, b) => b.claimedAt - a.claimedAt)
@@ -44,6 +67,27 @@ function calculate(d, u, code, service, check, booking, revision) {
       l &&
       state(l) === 'available' &&
       ['fixed', 'percent'].includes(l.kind),
+    'discount',
+  )
+  check(!d.bookings.some((b) => b.discountCode === code && b.status !== 2), 'discount')
+  check(all(d).filter((x) => x.discountCode === code).length === 1, 'discount')
+  const evidence =
+    l.catalog === undefined
+      ? (d.adjustments || []).filter(
+          (e) => e.link === l.id && e.user === u.id && e.amount === -l.points && e.at === l.claimedAt,
+        )
+      : (u.rewards || []).filter(
+          (r) =>
+            r.rewardId === l.id &&
+            r.i === l.catalog &&
+            r.at === l.claimedAt &&
+            r.cost === [100, 250][l.catalog],
+        )
+  check(
+    evidence.length === 1 &&
+      Number.isFinite(l.value) &&
+      l.value > 0 &&
+      (l.kind !== 'percent' || l.value <= 100),
     'discount',
   )
   const v = d.services.find((x) => x.id === service)
@@ -92,4 +136,4 @@ function restore(d, b) {
     delete l.booking
   }
 }
-module.exports = { calculate, wallet, restore, generate }
+module.exports = { calculate, wallet, restore, generate, matches, services }

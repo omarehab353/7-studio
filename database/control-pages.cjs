@@ -430,6 +430,7 @@ ${[1, 2].includes(tab) ? `<select id="state" aria-label="${t('Status|الحال�
     }
   }
   function confirmAction(a) {
+    const requestId=a.action==='adjust'?crypto.randomUUID():undefined
     if (a.action === 'delete') return removeAccount(get('users', a.id))
     const dialog = $('dialog'),
       plan = a.plan
@@ -474,7 +475,7 @@ ${[1, 2].includes(tab) ? `<select id="state" aria-label="${t('Status|الحال�
       e.submitter.disabled = true
       const ok = await send({
         ...data,
-        from: a.from,
+        requestId,from: a.from,
         action: a.action,
         table: a.table,
         id: a.id,

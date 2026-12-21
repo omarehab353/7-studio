@@ -3,9 +3,11 @@
   "buildCommand": "node scripts/check-storage.cjs && node scripts/vercel-static.cjs",
   "outputDirectory": "dist",
   "headers": [
+    { "source": "/assets/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600, must-revalidate" }] },
     {
       "source": "/(.*)",
       "headers": [
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=(self), payment=()" },
         { "key": "X-Content-Type-Options", "value": "nosniff" },
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
         { "key": "X-Frame-Options", "value": "DENY" },

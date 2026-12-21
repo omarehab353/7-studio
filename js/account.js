@@ -37,7 +37,7 @@ function requestStudio(payload) {
       'Content-Type': 'application/json',
       'X-Studio-Client': 'web',
     },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ ...payload, windowHistory: true }),
   })
 }
 async function syncStudio(payload) {
@@ -51,7 +51,7 @@ async function syncStudio(payload) {
         const latest = await (await requestStudio({ op: 'load' })).json()
         if (latest.data) {
           Object.assign(db, latest.data)
-          activeUserId = latest.user || null
+          setPictureUser(latest.user)
           render(false)
         }
       }
@@ -60,7 +60,7 @@ async function syncStudio(payload) {
     }
     if (features) providers = features
     Object.assign(db, data)
-    activeUserId = user || null
+    setPictureUser(user)
     if (['login', 'register', 'google', 'logout'].includes(payload.op))
       accountEvents?.postMessage('refresh')
     return true
@@ -89,6 +89,13 @@ function localPicture(id, data) {
   })
 }
 const pictures = new Map()
+function setPictureUser(user) {
+  if (activeUserId !== (user || null)) {
+    for (const task of pictures.values()) task.then((url) => URL.revokeObjectURL(url)).catch(() => {})
+    pictures.clear()
+  }
+  activeUserId = user || null
+}
 function avatar(record, shop = false) {
   return `<span class="portrait ${shop ? 'logo' : ''}" aria-hidden="true">${icon(shop ? 'store' : 'user', 22)}${record?.image ? `<img alt="" data-picture="${esc(record.image)}">` : ''}</span>`
 }
@@ -116,10 +123,29 @@ async function displayPicture(img) {
     img.remove()
   }
 }
-new MutationObserver(() => document.querySelectorAll('[data-picture]').forEach(displayPicture)).observe(
-  document.body,
-  { childList: true, subtree: true },
-)
+const nearPortrait =
+  typeof IntersectionObserver === 'undefined'
+    ? null
+    : new IntersectionObserver(
+        (entries) => {
+          for (const { target, isIntersecting } of entries)
+            if (isIntersecting && target.isConnected && target.querySelector('[data-picture]')) {
+              nearPortrait.unobserve(target)
+              displayPicture(target.querySelector('[data-picture]'))
+            }
+        },
+        { rootMargin: '250px' },
+      )
+new MutationObserver(() => {
+  nearPortrait?.disconnect()
+  document
+    .querySelectorAll('[data-picture]')
+    .forEach((img) =>
+      nearPortrait && !img.closest('.photo-edit,aside,header')
+        ? nearPortrait.observe(img.parentElement)
+        : displayPicture(img),
+    )
+}).observe(document.body, { childList: true, subtree: true })
 function photoField(record, shop = false) {
   return `<div class="photo-edit">${avatar(record, shop)}<div><b>${t(shop ? 'Shop logo|شعار الصالون' : 'Photo|الصورة')}</b>
  <small>JPG · PNG · WebP · 3 MB</small><div class="actions">

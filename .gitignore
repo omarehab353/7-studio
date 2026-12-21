@@ -38,3 +38,9 @@ dist/
 Thumbs.db
 .studio/
 .vercel/
+
+*.s7*
+*.dpapi*
+*.sec
+*.sqlite*
+backups/

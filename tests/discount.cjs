@@ -115,7 +115,22 @@ module.exports = async ({ root, page, browser, customer, owner, transaction, pas
   )
   assert.equal((await quote(code)).code, 'discount')
   assert(!JSON.stringify(await post('load', {}, owner.token)).includes(code))
+  const moved = await post(
+    'book',
+    { previous: saved.date + '/' + saved.time, date: saved.date, time: 960 },
+    customer.token,
+    { id: saved.id },
+  )
+  assert.equal(moved.data?.bookings[0].price, 112.5)
+  assert.equal(moved.data.bookings[0].time, 960)
   await post('cancel', {}, customer.token, { id: one.bookings[0].id })
+  const debit = await transaction((d) => d.adjustments.pop())
+  assert.equal((await quote(code)).code, 'discount')
+  await transaction((d) => d.adjustments.push(debit))
+  assert.equal(
+    (await post('book', { branch: 'different', service: 'v', barber: 'p' }, customer.token)).code,
+    'slot',
+  )
   const book = (time, discountRevision = 1) =>
     post(
       'book',
@@ -163,10 +178,59 @@ module.exports = async ({ root, page, browser, customer, owner, transaction, pas
     ),
   )
   const redeem = () => post('reward', { revision: 0 }, customer.token, { id: 1 })
+  await transaction((d) => {
+    d.services.find((v) => v.id === 'v').suspended = true
+  })
+  assert.equal((await redeem()).code, 'discount')
+  await transaction((d) => {
+    delete d.services.find((v) => v.id === 'v').suspended
+  })
   const results = await Promise.all([redeem(), redeem()])
   assert.equal(results.filter((x) => x.data).length, 1)
   const catalog = (await info()).users[0]
   assert.equal(catalog.balance, 338)
+  await transaction((d) => {
+    for (let i = 0; i < 52; i++)
+      d.bookings.push({
+        ...saved,
+        id: 'past-' + i,
+        date: '2024-01-01',
+        status: 2,
+        internalNote: 'private',
+      })
+  })
+  const initial = (await post('load', {}, customer.token, { windowHistory: true })).data
+  assert.equal(initial.bookings.filter((b) => b.status === 2).length, 25)
+  const seen = new Set(initial.bookings.map((b) => b.id))
+  let cursor = initial.historyNext
+  assert(cursor)
+  for (const [actor, reason] of [
+    [other.token, 'changed'],
+    [owner.token, 'denied'],
+    ['', 'denied'],
+  ])
+    assert.equal((await post('historyPage', { cursor }, actor)).code, reason)
+  while (cursor) {
+    const page = await post('historyPage', { cursor }, customer.token)
+    assert(page.bookings.length <= 25)
+    for (const b of page.bookings) {
+      assert(!seen.has(b.id))
+      assert(!('internalNote' in b))
+      seen.add(b.id)
+    }
+    cursor = page.next
+  }
+  assert.equal(seen.size, 54)
+  const historyTab = await browser.newPage({ viewport: { width: 375, height: 820 } })
+  historyTab.setDefaultTimeout(10000)
+  await historyTab.context().addCookies([{ name: 'studio-session', value: customer.token, url: root }])
+  await historyTab.goto(root + '/customer/history')
+  for (const count of [51, 54]) {
+    await historyTab.click('[data-do=moreHistory]')
+    await historyTab.waitForFunction((n) => db.bookings.length === n, count)
+  }
+  assert.equal(await historyTab.locator('[data-do=moreHistory]').count(), 0)
+  await historyTab.close()
   assert.equal((await quote(catalog.codes[0].discountCode)).price, 0)
   await transaction((d) => {
     for (const k of Object.keys(d)) delete d[k]

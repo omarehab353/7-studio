@@ -6,8 +6,11 @@ app.use((req, res, next) => {
   res.set({
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(self), payment=()',
     'X-Frame-Options': 'DENY',
   })
+  if (req.path.startsWith('/api/')) res.set('Cache-Control', 'private, no-store')
+  if (req.path.startsWith('/assets/')) res.set('Cache-Control', 'public, max-age=3600, must-revalidate')
   next()
 })
 const mode = require('./database/config.cjs').storageMode(process.env)

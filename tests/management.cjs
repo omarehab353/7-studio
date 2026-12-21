@@ -109,12 +109,33 @@ module.exports = async ({
   }
   await refresh()
   await tab(9)
+  const adjustment = page.waitForRequest(
+    (req) => req.method() === 'POST' && req.postDataJSON()?.action === 'adjust',
+  )
   for (const points of ['20', '-7']) {
     await page.fill('#q', 'invite@')
     await change('button:has-text("Adjust points")', { points, note: 'Correction' })
   }
   await page.fill('#q', 'invite@')
   assert.equal(await page.innerText('#results strong'), '287 points')
+  const original = await adjustment
+  const replay = await page.evaluate(
+    async ({ body, csrf }) =>
+      (
+        await fetch('/control', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-studio-csrf': csrf },
+          body,
+        })
+      ).status,
+    { body: original.postData(), csrf: await original.headerValue('x-studio-csrf') },
+  )
+  assert.equal(replay, 400)
+  await transaction((d) => {
+    const entries = d.adjustments.filter((e) => e.requestId)
+    assert.equal(entries.length, 2)
+    for (const entry of entries) assert.equal(d.audit.filter((a) => a.entry === entry.id).length, 1)
+  })
   await page.click('#results summary')
   assert.match(await page.innerText('#results'), /private-test/)
   console.log(

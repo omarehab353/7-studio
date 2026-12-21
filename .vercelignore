@@ -10,3 +10,9 @@ tests/
 *.pem
 *.key
 secrets/
+
+*.s7*
+*.dpapi*
+*.sec
+*.sqlite*
+backups/

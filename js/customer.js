@@ -139,18 +139,41 @@ forms.profile = async (v) => {
   if (!hosted) Object.assign(person, v)
   await commit(undefined, { op: 'profile', r: v, image })
 }
+actions.moreHistory = async () => {
+  const cursor = db.historyNext,
+    user = activeUserId,
+    rows = db.bookings
+  if (!cursor) return
+  try {
+    const response = await requestStudio({ op: 'historyPage', r: { cursor } })
+    const page = await response.json()
+    if (activeUserId !== user || db.bookings !== rows || db.historyNext !== cursor) return
+    if (!response.ok) return error(messages[page.code] || messages.server)
+    const seen = new Set(rows.map((b) => b.id))
+    rows.push(...page.bookings.filter((b) => !seen.has(b.id)))
+    db.historyNext = page.next
+    render(false)
+  } catch {
+    error(messages.server)
+  }
+}
 function customerPage(key = 'overview') {
   const c = customer(),
     list = db.bookings.filter((b) => b.user === c.id).sort(byTime)
   const upcoming = list.filter((b) => !b.status && timestamp(b.date, b.time + b.duration) > Date.now()),
-    past = list.filter((b) => !upcoming.includes(b)).reverse()
+    futureIds = new Set(upcoming.map((b) => b.id)),
+    past = list.filter((b) => !futureIds.has(b.id)).reverse()
   let content
   switch (key) {
     case 'upcoming':
       content = bookingList(upcoming)
       break
     case 'history':
-      content = bookingList(past)
+      content =
+        bookingList(past) +
+        (hosted && db.historyNext
+          ? btn('moreHistory', t('Show older bookings|عرض الحجوزات الأقدم'))
+          : '')
       break
     case 'favorites':
       content = cards(active('shops').filter((s) => c.favorites.includes(s.id)))
@@ -270,9 +293,7 @@ actions.logout = async () => {
   if (hosted) {
     if (saving) return
     if (!(await syncStudio({ op: 'logout' }))) return
-    for (const url of pictures.values()) url.then((x) => URL.revokeObjectURL(x)).catch(() => {})
-    pictures.clear()
-    activeUserId = null
+    setPictureUser(null)
     $('dialog').replaceChildren()
     $('header').replaceChildren()
     $('main').innerHTML = empty('Signing out…|جار تسجيل الخروج…')

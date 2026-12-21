@@ -19,4 +19,18 @@ const html = readFileSync('index.html', 'utf8').replace(
     <base href="/">
     ${mode === 'cloud' ? '<meta name="studio-api" content="cloud">' : ''}`,
 )
-writeFileSync('dist/index.html', html)
+async function buildCards() {
+  const sharp = require('sharp')
+  for (const file of readdirSync('assets').filter((name) => /^\d+\.jpg$/.test(name))) {
+    for (const width of [480, 900])
+      await sharp('assets/' + file)
+        .resize({ width, withoutEnlargement: true })
+        .webp({ quality: 84 })
+        .toFile('dist/assets/' + file.replace('.jpg', '-' + width + '.webp'))
+  }
+  writeFileSync('dist/index.html', html)
+}
+buildCards().catch(() => {
+  console.error('Card build failed')
+  process.exitCode = 1
+})

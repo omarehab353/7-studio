@@ -19,6 +19,24 @@ function audit(d, action, target, result, context = '') {
   d.audit.push({ at: Date.now(), action, target, result, context })
 }
 function adminView(d) {
+  function group(rows) {
+    const map = new Map()
+    for (const row of rows || []) {
+      if (!map.has(row.user)) map.set(row.user, [])
+      map.get(row.user).push(row)
+    }
+    return map
+  }
+  const bookings = group(d.bookings),
+    adjustments = group(d.adjustments)
+  function summary(u) {
+    const transactions = loyalty.history(
+      { bookings: bookings.get(u.id) || [], adjustments: adjustments.get(u.id) || [] },
+      u,
+      true,
+    )
+    return { transactions, balance: transactions.reduce((n, x) => n + x.amount, 0) }
+  }
   const now = Date.now()
   return {
     rewardLinks: (d.rewardLinks || []).map((x) => ({
@@ -31,9 +49,7 @@ function adminView(d) {
     users: d.users.map((u) => ({
       ...fields.pick(u, 'id name email phone role createdAt suspended'),
       rewards: fields.rewards(u.rewards),
-      ...(u.role === 'customer'
-        ? { balance: loyalty.balance(d, u), transactions: loyalty.history(d, u, true) }
-        : {}),
+      ...(u.role === 'customer' ? summary(u) : {}),
     })),
     shops: d.shops.map((s) => fields.shop(s, true)),
     branches: fields.rows(d.branches, fields.branch),
@@ -55,9 +71,20 @@ function adminView(d) {
 }
 function update(d, v, actor) {
   if (['adjust', 'createGift', 'enableGift', 'disableGift'].includes(v.action)) {
+    if (
+      v.action === 'adjust' &&
+      (!/^[0-9a-f-]{36}$/.test(v.requestId || '') ||
+        d.adjustments?.some((e) => e.requestId === v.requestId))
+    )
+      return false
     const target = loyalty.manage(d, v, actor)
     if (!target) return false
     audit(d, v.action, target, 'ok', actor)
+    if (v.action === 'adjust') {
+      const entry = d.adjustments.at(-1)
+      entry.requestId = v.requestId
+      d.audit.at(-1).entry = entry.id
+    }
     return true
   }
   if (v.action === 'transfer') {
