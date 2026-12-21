@@ -1,7 +1,3 @@
-function registrationChecks(value) {
-  return [[...value].length >= 8, /\p{L}/u.test(value), /\p{Nd}/u.test(value)]
-}
-// Password recovery keeps its existing policy.
 function checks(value) {
   return [
     [...value].length >= 10,
@@ -130,12 +126,4 @@ function availableTimes(barber, service, date, ignore, bookings) {
   return [...result].sort((a, b) => a - b)
 }
 if (typeof module !== 'undefined')
-  module.exports = {
-    registrationChecks,
-    cairoDay,
-    cairoInstant,
-    checks,
-    migrateSlugs,
-    renameSlug,
-    availableTimes,
-  }
+  module.exports = { cairoDay, cairoInstant, checks, migrateSlugs, renameSlug, availableTimes }

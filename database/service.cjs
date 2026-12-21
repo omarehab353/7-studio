@@ -6,7 +6,7 @@ const { transaction, media } = require('./store.cjs')
 const {
   cairoInstant,
   cairoDay,
-  registrationChecks,
+  checks,
   availableTimes,
   renameSlug,
   migrateSlugs,
@@ -336,7 +336,7 @@ module.exports = async (req, res) => {
           typeof r.password === 'string' &&
           r.password.length <= 1024,
       )
-      if (op === 'register') check(registrationChecks(r.password).every(Boolean), 'weak')
+      if (op === 'register') check(checks(r.password).every(Boolean), 'weak')
       salt =
         op === 'login'
           ? await transaction((d) => d.users.find((p) => p.email === r.email.toLowerCase())?.id || uid())

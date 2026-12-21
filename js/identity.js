@@ -105,17 +105,14 @@ function resetPage(key, params) {
  ${link('forgot/' + key, t('Request another link|طلب رابط آخر'), 'plain')}</section>`
 }
 forms.reset = async ({ password, confirmPassword }) => {
-  if (!checks(password).every(Boolean)) return error(messages.resetWeak)
+  if (!checks(password).every(Boolean)) return error(messages.weak)
   if (password !== confirmPassword) return error('Passwords do not match.|كلمتا المرور غير متطابقتين.')
   const key = route[1]
   const response = await requestStudio({
     op: 'reset',
     r: { token: resetToken, password, role: authRole(key) },
   })
-  if (!response.ok) {
-    const { code } = await response.json()
-    return error(code === 'weak' ? messages.resetWeak : messages[code] || messages.server)
-  }
+  if (!response.ok) return error(messages[(await response.json()).code] || messages.server)
   resetToken = ''
   go('login/' + key)
   notice('Password changed. Sign in again.|تم تغيير كلمة المرور. سجّل الدخول مجدداً.')

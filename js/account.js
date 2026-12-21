@@ -30,7 +30,6 @@ const messages = {
   changed: 'Details changed. Review before confirming.|تغيرت البيانات. راجعها قبل التأكيد.',
   policy: 'The change period has ended.|انتهت مهلة التعديل.',
 }
-messages.resetWeak = messages.weak
 function requestStudio(payload) {
   return fetch('/api/studio', {
     method: 'POST',

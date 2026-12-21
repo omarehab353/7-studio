@@ -43,17 +43,34 @@ async function run() {
     }
     for (const role of ['customer', 'business_owner']) {
       const details = { ...user, role, businessName: 'Test', email: role + '-rules@example.invalid' }
-      for (const password of ['abc1234', 'abcdefgh', '12345678']) {
+      for (const password of [
+        'abcdefg1',
+        'Abcdefg1!',
+        'abcdefghi1!',
+        'ABCDEFGHI1!',
+        'Abcdefghi!',
+        'Abcdefghi1',
+      ]) {
         assert.equal((await post('register', { ...details, password })).code, 'weak')
       }
-      for (const [i, password] of ['abcdefg1', 'longpassword12', 'أبجدية١٢'].entries()) {
+      for (const [i, password] of ['Abcdefgh1!', randomUUID() + 'X2!'].entries()) {
         const entry = { ...details, email: i + details.email, password }
         const created = await post('register', entry)
         assert(created.user)
         assert.equal((await post('login', entry)).user, created.user)
       }
+      // Existing accounts created under the shorter policy must still be able to log in.
+      const id = randomUUID()
+      const password = 'abcdefg1'
+      const verifier = require('node:crypto')
+        .pbkdf2Sync(password, id, 600000, 32, 'sha256')
+        .toString('hex')
+      await transaction((d) => {
+        d.users.push({ id, role, email: details.email, verifier, favorites: [], rewards: [] })
+      })
+      assert.equal((await post('login', { ...details, password })).user, id)
     }
-    console.log('Both roles passed registration password boundaries and login')
+    console.log('Both roles passed original registration policy and existing-account login')
     const account = await post('register', user)
     assert(account.token)
     assert.equal((await post('register', user)).code, 'email')
